@@ -42,7 +42,6 @@ use tauri::menu::{
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Wry};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::commands::workspace_windows::WorkspaceWindow;
 use crate::models::system::AppLocale;
 
 /// The File menu's "Close", bound to ⌘W.
@@ -52,7 +51,6 @@ const CLOSE_WINDOW_ID: &str = "app-menu:close-window";
 /// The Window menu's "Open Local Workspace": `main`, unminimized, shown and
 /// focused, as the tray's "Show Workspace" does.
 const OPEN_LOCAL_WORKSPACE_ID: &str = "app-menu:open-local-workspace";
-const SETTINGS_ID: &str = "app-menu:settings";
 const DOCUMENTATION_ID: &str = "app-menu:documentation";
 const DOCUMENTATION_URL: &str = "https://docs.codeg.app";
 const APP_NAME: &str = "Codeg";
@@ -76,7 +74,6 @@ struct CloseShortcutPayload {
 #[derive(Debug, PartialEq, Eq)]
 struct MenuLabels {
     about: &'static str,
-    settings: &'static str,
     hide: &'static str,
     hide_others: &'static str,
     quit: &'static str,
@@ -104,7 +101,6 @@ fn menu_labels_for(locale: AppLocale) -> MenuLabels {
     match locale {
         AppLocale::ZhCn => MenuLabels {
             about: "关于 Codeg",
-            settings: "设置…",
             hide: "隐藏 Codeg",
             hide_others: "隐藏其他",
             quit: "退出 Codeg",
@@ -129,7 +125,6 @@ fn menu_labels_for(locale: AppLocale) -> MenuLabels {
         },
         AppLocale::ZhTw => MenuLabels {
             about: "關於 Codeg",
-            settings: "設定…",
             hide: "隱藏 Codeg",
             hide_others: "隱藏其他",
             quit: "結束 Codeg",
@@ -161,7 +156,6 @@ fn menu_labels_for(locale: AppLocale) -> MenuLabels {
         | AppLocale::Pt
         | AppLocale::Ar => MenuLabels {
             about: "About Codeg",
-            settings: "Settings…",
             hide: "Hide Codeg",
             hide_others: "Hide Others",
             quit: "Quit Codeg",
@@ -219,7 +213,6 @@ struct AppMenuHandles {
     window: Submenu<Wry>,
     help: Submenu<Wry>,
     about: PredefinedMenuItem<Wry>,
-    settings: MenuItem<Wry>,
     hide: PredefinedMenuItem<Wry>,
     hide_others: PredefinedMenuItem<Wry>,
     quit: PredefinedMenuItem<Wry>,
@@ -241,7 +234,6 @@ struct AppMenuHandles {
 impl AppMenuHandles {
     fn set_labels(&self, labels: &MenuLabels) -> tauri::Result<()> {
         self.about.set_text(labels.about)?;
-        self.settings.set_text(labels.settings)?;
         self.hide.set_text(labels.hide)?;
         self.hide_others.set_text(labels.hide_others)?;
         self.quit.set_text(labels.quit)?;
@@ -297,7 +289,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         ..about_metadata(&app.package_info().version.to_string())
     };
     let about = PredefinedMenuItem::about(app, Some(labels.about), Some(metadata))?;
-    let settings = custom_item(app, SETTINGS_ID, labels.settings)?;
     let hide = PredefinedMenuItem::hide(app, Some(labels.hide))?;
     let hide_others = PredefinedMenuItem::hide_others(app, Some(labels.hide_others))?;
     let quit = PredefinedMenuItem::quit(app, Some(labels.quit))?;
@@ -307,8 +298,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         true,
         &[
             &about,
-            &PredefinedMenuItem::separator(app)?,
-            &settings,
             &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::services(app, None)?,
             &PredefinedMenuItem::separator(app)?,
@@ -373,7 +362,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         window,
         help,
         about,
-        settings,
         hide,
         hide_others,
         quit,
@@ -417,7 +405,6 @@ pub fn handle_event(app: &AppHandle, id: &str) -> bool {
                 window.performClose(None);
             }
         }
-        SETTINGS_ID => open_settings(app),
         DOCUMENTATION_ID => {
             if let Err(err) = app.opener().open_url(DOCUMENTATION_URL, None::<&str>) {
                 tracing::warn!("[menu] Could not open Codeg documentation: {err}");
@@ -437,36 +424,6 @@ fn workspace_for_key_window(app: &AppHandle, key: &NSWindow) -> Option<WebviewWi
     app.webview_windows().into_values().find(|window| {
         is_workspace_window(window.label()) && window.ns_window().is_ok_and(|ptr| ptr == key_ptr)
     })
-}
-
-fn settings_workspace(key_label: Option<&str>) -> WorkspaceWindow {
-    key_label
-        .and_then(WorkspaceWindow::from_label)
-        .unwrap_or(WorkspaceWindow::Local)
-}
-
-fn open_settings(app: &AppHandle) {
-    let workspace = key_window().and_then(|key| workspace_for_key_window(app, &key));
-    let owner = settings_workspace(workspace.as_ref().map(WebviewWindow::label));
-    let (locale, remote_connection_id) = match owner {
-        WorkspaceWindow::Local => (app.state::<AppMenuHandles>().locale.current(), None),
-        WorkspaceWindow::Remote { connection_id } => (None, Some(connection_id)),
-    };
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if let Err(err) = crate::commands::windows::open_settings_window_for(
-            app,
-            owner.label(),
-            locale,
-            remote_connection_id,
-            None,
-            None,
-        )
-        .await
-        {
-            tracing::warn!("[menu] Could not open Settings: {err}");
-        }
-    });
 }
 
 fn close_shortcut(app: &AppHandle) {
@@ -509,11 +466,10 @@ mod tests {
 
     use super::*;
 
-    const CUSTOM_IDS: [&str; 5] = [
+    const CUSTOM_IDS: [&str; 4] = [
         CLOSE_ID,
         CLOSE_WINDOW_ID,
         OPEN_LOCAL_WORKSPACE_ID,
-        SETTINGS_ID,
         DOCUMENTATION_ID,
     ];
 
@@ -521,7 +477,6 @@ mod tests {
         let labels = menu_labels_for(locale);
         [
             labels.about,
-            labels.settings,
             labels.hide,
             labels.hide_others,
             labels.quit,
@@ -552,7 +507,7 @@ mod tests {
         assert_eq!(
             labels_in_menu_order(AppLocale::En),
             concat!(
-                "About Codeg|Settings…|Hide Codeg|Hide Others|Quit Codeg|",
+                "About Codeg|Hide Codeg|Hide Others|Quit Codeg|",
                 "File|Close|Edit|Undo|Redo|Cut|Copy|Paste|Select All|View|Toggle Full Screen|",
                 "Window|Open Local Workspace|Minimize|Zoom|Close Window|Help|Codeg Documentation",
             )
@@ -564,7 +519,7 @@ mod tests {
         assert_eq!(
             labels_in_menu_order(AppLocale::ZhCn),
             concat!(
-                "关于 Codeg|设置…|隐藏 Codeg|隐藏其他|退出 Codeg|",
+                "关于 Codeg|隐藏 Codeg|隐藏其他|退出 Codeg|",
                 "文件|关闭|编辑|撤销|重做|剪切|复制|粘贴|全选|显示|切换全屏|",
                 "窗口|打开本地工作区|最小化|缩放|关闭窗口|帮助|Codeg 文档",
             )
@@ -576,7 +531,7 @@ mod tests {
         assert_eq!(
             labels_in_menu_order(AppLocale::ZhTw),
             concat!(
-                "關於 Codeg|設定…|隱藏 Codeg|隱藏其他|結束 Codeg|",
+                "關於 Codeg|隱藏 Codeg|隱藏其他|結束 Codeg|",
                 "檔案|關閉|編輯|還原|重做|剪下|拷貝|貼上|全選|顯示方式|切換全螢幕|",
                 "視窗|開啟本機工作區|最小化|縮放|關閉視窗|輔助說明|Codeg 文件",
             )
@@ -600,23 +555,12 @@ mod tests {
     }
 
     #[test]
-    fn m05_workspace_classification_and_settings_owner() {
+    fn m05_workspace_classification() {
         assert!(is_workspace_window("main"));
         assert!(is_workspace_window("remote-workspace-3"));
         for label in ["settings", "remote-settings-3", "commit-1", "pet"] {
             assert!(!is_workspace_window(label));
-            assert_eq!(settings_workspace(Some(label)), WorkspaceWindow::Local);
         }
-        assert_eq!(settings_workspace(Some("main")), WorkspaceWindow::Local);
-        assert_eq!(settings_workspace(None), WorkspaceWindow::Local);
-        assert_eq!(
-            settings_workspace(Some("remote-workspace-invalid")),
-            WorkspaceWindow::Local
-        );
-        assert_eq!(
-            settings_workspace(Some("remote-workspace-3")),
-            WorkspaceWindow::Remote { connection_id: 3 }
-        );
     }
 
     #[test]
@@ -627,7 +571,6 @@ mod tests {
                 "app-menu:close",
                 "app-menu:close-window",
                 "app-menu:open-local-workspace",
-                "app-menu:settings",
                 "app-menu:documentation",
             ]
         );
@@ -658,7 +601,7 @@ mod tests {
             .unwrap();
         state
             .apply(AppLocale::ZhCn, |labels| {
-                assert_eq!(labels.settings, "设置…");
+                assert_eq!(labels.about, "关于 Codeg");
                 assert_eq!(
                     *state.0.try_lock().expect("locale lock must be released"),
                     None
@@ -671,7 +614,7 @@ mod tests {
             .unwrap();
         state
             .apply(AppLocale::En, |labels| {
-                assert_eq!(labels.settings, "Settings…");
+                assert_eq!(labels.about, "About Codeg");
                 Ok(())
             })
             .unwrap();
@@ -686,7 +629,7 @@ mod tests {
         assert_eq!(state.current(), None);
         state
             .apply(AppLocale::ZhTw, |labels| {
-                assert_eq!(labels.settings, "設定…");
+                assert_eq!(labels.about, "關於 Codeg");
                 Ok(())
             })
             .unwrap();

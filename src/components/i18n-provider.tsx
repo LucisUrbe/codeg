@@ -24,7 +24,6 @@ import {
   type IntlLocale,
 } from "@/lib/i18n"
 import { getSystemLanguageSettings } from "@/lib/api"
-import { isRemoteDesktopMode } from "@/lib/transport"
 import { disposeTauriListener } from "@/lib/tauri-listener"
 import { AppBootLoading } from "@/components/layout/app-boot-loading"
 import type { AppLocale, SystemLanguageSettings } from "@/lib/types"
@@ -58,9 +57,6 @@ function getSystemLocaleServerSnapshot(): string {
 
 function persistLanguageSettings(settings: SystemLanguageSettings) {
   if (typeof window === "undefined") return
-  // Remote settings belong to the remote server. A write to the shared
-  // storage key would also change the locale of the local desktop windows.
-  if (isRemoteDesktopMode()) return
 
   try {
     window.localStorage.setItem(

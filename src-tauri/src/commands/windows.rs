@@ -925,42 +925,22 @@ pub async fn open_commit_window(
 
 #[cfg(feature = "tauri-runtime")]
 #[cfg_attr(feature = "tauri-runtime", tauri::command)]
+#[allow(clippy::too_many_arguments)]
 pub async fn open_settings_window(
     app: AppHandle,
     window: tauri::WebviewWindow,
+    db: tauri::State<'_, AppDatabase>,
     section: Option<String>,
     agent_type: Option<String>,
     locale: Option<crate::models::system::AppLocale>,
     remote_connection_id: Option<i32>,
+    state: tauri::State<'_, SettingsWindowState>,
 ) -> Result<(), AppCommandError> {
-    open_settings_window_for(
-        app,
-        window.label().to_string(),
-        locale,
-        remote_connection_id,
-        section,
-        agent_type,
-    )
-    .await
-}
-
-fn settings_window_label(remote_connection_id: Option<i32>) -> String {
-    match remote_connection_id {
+    let settings_label = match remote_connection_id {
         Some(remote_id) => format!("remote-settings-{remote_id}"),
         None => "settings".to_string(),
-    }
-}
-
-pub(crate) async fn open_settings_window_for(
-    app: AppHandle,
-    owner_label: String,
-    locale: Option<crate::models::system::AppLocale>,
-    remote_connection_id: Option<i32>,
-    section: Option<String>,
-    agent_type: Option<String>,
-) -> Result<(), AppCommandError> {
-    let settings_label = settings_window_label(remote_connection_id);
-    let state = app.state::<SettingsWindowState>();
+    };
+    let owner_label = window.label().to_string();
     if let Some(existing) = app.get_webview_window(&settings_label) {
         post_window_setup(&existing);
         if section.is_some() || agent_type.is_some() || remote_connection_id.is_some() {
@@ -997,7 +977,6 @@ pub(crate) async fn open_settings_window_for(
         return Ok(());
     }
 
-    let db = app.state::<AppDatabase>();
     let titles = resolve_window_titles(&db.conn, locale).await;
     let (target_route, remote_window_id) = route_with_new_remote_window(
         resolve_settings_target(section.as_deref(), agent_type.as_deref()),
@@ -3542,11 +3521,13 @@ pub(crate) fn refresh_native_menu_locale(
     refresh_tray: impl FnOnce() -> tauri::Result<()>,
     apply_app_menu: impl FnOnce() -> tauri::Result<()>,
 ) -> tauri::Result<()> {
+    if !matches!(window_label, "main" | "settings") {
+        return Ok(());
+    }
+
     let tray_result = refresh_tray();
-    if matches!(window_label, "main" | "settings") {
-        if let Err(err) = apply_app_menu() {
-            tracing::warn!("[menu] Failed to localize application menu: {err}");
-        }
+    if let Err(err) = apply_app_menu() {
+        tracing::warn!("[menu] Failed to localize application menu: {err}");
     }
     tray_result
 }
@@ -3554,17 +3535,14 @@ pub(crate) fn refresh_native_menu_locale(
 #[cfg(test)]
 mod owner_window_tests {
     use super::{
-        resolve_settings_target, route_with_new_remote_window, settings_window_label,
-        AuxWindowState, SettingsWindowState,
+        resolve_settings_target, route_with_new_remote_window, AuxWindowState, SettingsWindowState,
     };
 
     #[test]
-    fn settings_helper_keeps_remote_labels_routes_and_owners_distinct() {
+    fn remote_settings_keeps_its_route_and_owner_distinct() {
         let state = SettingsWindowState::new();
-        let local_label = settings_window_label(None);
-        let remote_label = settings_window_label(Some(3));
-        assert_eq!(local_label, "settings");
-        assert_eq!(remote_label, "remote-settings-3");
+        let local_label = "settings";
+        let remote_label = "remote-settings-3";
         let target = resolve_settings_target(None, None);
         assert_eq!(target, "settings/appearance");
         let (route, instance) = route_with_new_remote_window(target, Some(3));
@@ -3575,19 +3553,19 @@ mod owner_window_tests {
                 instance.expect("remote Settings gets its own instance")
             )
         );
-        state.set_owner(local_label.clone(), "main".to_string());
-        state.set_owner(remote_label.clone(), "remote-workspace-3".to_string());
+        state.set_owner(local_label.to_string(), "main".to_string());
+        state.set_owner(remote_label.to_string(), "remote-workspace-3".to_string());
         assert_eq!(
-            state.take_owner(&remote_label).as_deref(),
+            state.take_owner(remote_label).as_deref(),
             Some("remote-workspace-3")
         );
-        assert_eq!(state.take_owner(&remote_label), None);
-        assert_eq!(state.take_owner(&local_label).as_deref(), Some("main"));
+        assert_eq!(state.take_owner(remote_label), None);
+        assert_eq!(state.take_owner(local_label).as_deref(), Some("main"));
     }
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn only_local_main_and_settings_can_refresh_the_app_menu() {
+    fn only_local_main_and_settings_can_refresh_native_menus() {
         for (label, allowed) in [
             ("main", true),
             ("settings", true),
@@ -3596,22 +3574,25 @@ mod owner_window_tests {
             ("commit-1", false),
             ("pet", false),
         ] {
-            let mut refreshed_tray = false;
-            let mut applied_app_menu = false;
-            super::refresh_native_menu_locale(
-                label,
-                || {
-                    refreshed_tray = true;
-                    Ok(())
-                },
-                || {
-                    applied_app_menu = true;
-                    Err(tauri::Error::FailedToReceiveMessage)
-                },
-            )
-            .unwrap();
-            assert!(refreshed_tray, "{label}");
-            assert_eq!(applied_app_menu, allowed, "{label}");
+            for tray_result in [Ok(()), Err(tauri::Error::FailedToReceiveMessage)] {
+                let tray_failed = tray_result.is_err();
+                let mut refreshed_tray = false;
+                let mut applied_app_menu = false;
+                let result = super::refresh_native_menu_locale(
+                    label,
+                    || {
+                        refreshed_tray = true;
+                        tray_result
+                    },
+                    || {
+                        applied_app_menu = true;
+                        Err(tauri::Error::FailedToReceiveMessage)
+                    },
+                );
+                assert_eq!(refreshed_tray, allowed, "{label}");
+                assert_eq!(applied_app_menu, allowed, "{label}");
+                assert_eq!(result.is_err(), allowed && tray_failed, "{label}");
+            }
         }
     }
 
