@@ -536,6 +536,7 @@ export function PdfViewer({ tab }: { tab: FileWorkspaceTab }) {
             hold the `.pdfViewer` element it fills with pages. Focusable, so
             the keyboard scrolls it and ⌘/Ctrl+F reaches the find box. */}
         <div
+          data-native-context-menu=""
           ref={containerRef}
           tabIndex={0}
           role="region"
