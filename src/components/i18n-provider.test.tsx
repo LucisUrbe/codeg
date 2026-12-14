@@ -177,21 +177,32 @@ describe("AppI18nProvider native locale synchronization", () => {
     expect(native.setTrayLocale.mock.calls).toEqual([["zh_tw"], ["zh_cn"]])
   })
 
-  it("keeps remote language settings out of shared desktop storage", async () => {
+  it("shares remote language settings through desktop storage", async () => {
     vi.stubGlobal("__TAURI_INTERNALS__", {})
     transport.isRemoteDesktopMode.mockReturnValue(true)
     const localSettings = JSON.stringify({ mode: "manual", language: "en" })
     window.localStorage.setItem(LANGUAGE_SETTINGS_STORAGE_KEY, localSettings)
-    api.getSystemLanguageSettings.mockResolvedValue({
+    const remoteSettings: SystemLanguageSettings = {
       mode: "manual",
       language: "zh_tw",
-    })
+    }
+    api.getSystemLanguageSettings.mockResolvedValue(remoteSettings)
     renderTabs()
     await screen.findByText("Body")
     expect(document.documentElement.lang).toBe("zh-TW")
     expect(window.localStorage.getItem(LANGUAGE_SETTINGS_STORAGE_KEY)).toBe(
-      localSettings
+      JSON.stringify(remoteSettings)
     )
+
+    // A sibling window receives the shared setting through the storage event.
+    fireEvent(
+      window,
+      new StorageEvent("storage", {
+        key: LANGUAGE_SETTINGS_STORAGE_KEY,
+        newValue: JSON.stringify({ mode: "manual", language: "zh_cn" }),
+      })
+    )
+    await waitFor(() => expect(document.documentElement.lang).toBe("zh-CN"))
   })
 
   it("does not invoke the native locale command in web mode", async () => {
