@@ -374,7 +374,7 @@ describe("UpdateProvider — private builds", () => {
     }
   )
 
-  it("stops an in-flight check when the embedded host reports manual updates", async () => {
+  it("hides cached offers before and after an embedded host reports manual updates", async () => {
     const cache = JSON.stringify({
       at: Date.now(),
       currentVersion: "0.53.0",
@@ -393,8 +393,12 @@ describe("UpdateProvider — private builds", () => {
       }
       throw new Error(`unexpected endpoint: ${endpoint}`)
     }
-    render(availabilityTree())
-    expect(ctx?.available?.version).toBe("0.55.0")
+    await act(async () => {
+      render(availabilityTree())
+    })
+    expect(call).toHaveBeenCalledWith("app_update_status")
+    expect(ctx).toMatchObject({ available: null, canInstallInPlace: false })
+    expect(offers).toEqual([])
 
     await act(async () => {
       const pending = ctx!.checkNow({ silent: false })
@@ -410,6 +414,7 @@ describe("UpdateProvider — private builds", () => {
       lastCheckedAt: null,
       canInstallInPlace: false,
     })
+    expect(offers).toEqual([])
     expect(checkCalls()).toBe(0)
     expect(localStorage.getItem(LAST_CHECK_KEY)).toBe(cache)
     expect(toast.error).not.toHaveBeenCalled()
@@ -1025,23 +1030,44 @@ describe("UpdateProvider — stale cache after an upgrade", () => {
     expect(localStorage.getItem(LAST_CHECK_KEY)).not.toBeNull()
   })
 
-  it("falls back to /health when the status route 404s (older server)", async () => {
-    // A newer client against an older server: the rejected status call must not
-    // abort the whole refresh, or the version goes blank during an outage.
+  it("exposes a cached offer after falling back to /health on an older server", async () => {
+    localStorage.setItem(
+      LAST_CHECK_KEY,
+      JSON.stringify({
+        at: Date.now(),
+        currentVersion: "0.14.11",
+        info: { version: "0.14.12", body: "", date: null },
+      })
+    )
+    let finishHealth!: () => void
+    const healthGate = new Promise<void>((resolve) => {
+      finishHealth = resolve
+    })
     callImpl = async (endpoint: string) => {
       if (endpoint === "app_update_state") return snapshot
-      if (endpoint === "app_update_status") throw new Error("not implemented")
-      if (endpoint === "health") return { version: "0.14.11" }
-      if (endpoint === "check_app_update") throw new Error("manifest down")
+      if (endpoint === "app_update_status") throw new Error("404 Not Found")
+      if (endpoint === "health") {
+        await healthGate
+        return { version: "0.14.11" }
+      }
       throw new Error(`unexpected endpoint: ${endpoint}`)
     }
 
-    render(availabilityTree())
-
-    await waitFor(() =>
-      expect(screen.getByTestId("current").textContent).toBe("0.14.11")
-    )
+    await act(async () => {
+      render(availabilityTree())
+    })
     expect(call).toHaveBeenCalledWith("health", {}, { timeoutMs: 4000 })
+    expect(offers).toEqual([])
+
+    await act(async () => {
+      finishHealth()
+    })
+    expect(ctx).toMatchObject({
+      currentVersion: "0.14.11",
+      available: { version: "0.14.12" },
+      canInstallInPlace: false,
+    })
+    expect(checkCalls()).toBe(0)
   })
 })
 
