@@ -679,6 +679,6 @@ mod tests {
             metadata.credits.unwrap(),
             format!("Private macOS build (manual updates)\nBased on upstream Codeg v{version}")
         );
-        assert!(crate::update::MANUAL_ONLY_DESKTOP);
+        assert!(std::hint::black_box(crate::update::MANUAL_ONLY_DESKTOP));
     }
 }
