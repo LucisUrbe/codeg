@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg-a1" x1="0" y1="0" x2="0" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#27292e"/>
+      <stop offset="55%" stop-color="#1c1d21"/>
+      <stop offset="100%" stop-color="#141518"/>
+    </linearGradient>
+    <linearGradient id="rim-a1" x1="0" y1="0" x2="0" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="35%" stop-color="#ffffff" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.28"/>
+    </linearGradient>
+    <linearGradient id="silver-a1" x1="110" y1="130" x2="310" y2="370" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f5f7fa"/>
+      <stop offset="52%" stop-color="#d5d9e1"/>
+      <stop offset="100%" stop-color="#a8aeb9"/>
+    </linearGradient>
+    <linearGradient id="titanium-a1" x1="220" y1="130" x2="400" y2="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a6adba"/>
+      <stop offset="55%" stop-color="#7c8391"/>
+      <stop offset="100%" stop-color="#585e6b"/>
+    </linearGradient>
+    <filter id="drop-a1" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000000" flood-opacity="0.42"/>
+    </filter>
+    <!-- Clip for bottom overpass of titanium ring over C -->
+    <clipPath id="clip-a1-over">
+      <rect x="200" y="290" width="120" height="120"/>
+    </clipPath>
+  </defs>
+
+  <rect x="0" y="0" width="512" height="512" rx="112" ry="112" fill="url(#bg-a1)"/>
+  <rect x="3" y="3" width="506" height="506" rx="109" ry="109" fill="none" stroke="url(#rim-a1)" stroke-width="6"/>
+  <circle cx="256" cy="210" r="190" fill="#ffffff" fill-opacity="0.025"/>
+
+  <g filter="url(#drop-a1)">
+    <!-- Back vertical architectural ring (mid-titanium) -->
+    <rect x="234" y="136" width="154" height="240" rx="46" ry="46"
+      fill="none" stroke="url(#titanium-a1)" stroke-width="44"/>
+
+    <!-- Separation gap under top crossing where silver C passes over -->
+    <path d="M 192 172 L 290 172"
+      fill="none" stroke="#141518" stroke-width="66" stroke-linecap="round"/>
+
+    <!-- Forward-facing satin-silver C (opens cleanly to the right) -->
+    <path d="M 288 172 L 184 172 A 56 56 0 0 0 128 228 L 128 284 A 56 56 0 0 0 184 340 L 288 340"
+      fill="none" stroke="url(#silver-a1)" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Bottom weave: seamless titanium overpass using clipPath -->
+    <g clip-path="url(#clip-a1-over)">
+      <rect x="234" y="136" width="154" height="240" rx="46" ry="46"
+        fill="none" stroke="#141518" stroke-width="64"/>
+      <rect x="234" y="136" width="154" height="240" rx="46" ry="46"
+        fill="none" stroke="url(#titanium-a1)" stroke-width="44"/>
+    </g>
+  </g>
+</svg>
