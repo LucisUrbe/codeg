@@ -172,7 +172,7 @@ fn window(app: &AppHandle) -> Option<WebviewWindow> {
     if let Some(window) = app.get_webview_window(MARKER_LABEL) {
         return Some(window);
     }
-    let built =
+    let builder =
         WebviewWindowBuilder::new(app, MARKER_LABEL, WebviewUrl::App("computer-marker".into()))
             .title("codeg")
             .inner_size(SIDE, SIDE)
@@ -185,9 +185,10 @@ fn window(app: &AppHandle) -> Option<WebviewWindow> {
             .skip_taskbar(true)
             .focused(false)
             .focusable(false)
-            .visible(false)
-            .build();
-    match built {
+            .visible(false);
+    #[cfg(target_os = "macos")]
+    let builder = builder.devtools(cfg!(debug_assertions));
+    match builder.build() {
         Ok(window) => {
             // Clicks pass through to whatever is under the mark.
             let _ = window.set_ignore_cursor_events(true);
