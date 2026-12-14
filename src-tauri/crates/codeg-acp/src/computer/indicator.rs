@@ -105,7 +105,7 @@ fn window(app: &AppHandle) -> Option<WebviewWindow> {
     if let Some(window) = app.get_webview_window(INDICATOR_LABEL) {
         return Some(window);
     }
-    let built = WebviewWindowBuilder::new(
+    let builder = WebviewWindowBuilder::new(
         app,
         INDICATOR_LABEL,
         WebviewUrl::App("computer-indicator".into()),
@@ -123,9 +123,10 @@ fn window(app: &AppHandle) -> Option<WebviewWindow> {
     .focusable(false)
     // Stop answers the first click, focus or not.
     .accept_first_mouse(true)
-    .visible(false)
-    .build();
-    match built {
+    .visible(false);
+    #[cfg(target_os = "macos")]
+    let builder = builder.devtools(cfg!(debug_assertions));
+    match builder.build() {
         Ok(window) => {
             if let Some(origin) = app.primary_monitor().ok().flatten().map(|m| {
                 let area = m.work_area();

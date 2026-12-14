@@ -244,6 +244,7 @@ where
             builder
         };
         builder
+            .devtools(cfg!(debug_assertions))
             .hidden_title(true)
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .traffic_light_position(traffic_light_position())
@@ -1555,6 +1556,7 @@ where
     #[cfg(target_os = "macos")]
     {
         builder
+            .devtools(cfg!(debug_assertions))
             .title_bar_style(tauri::TitleBarStyle::Transparent)
             .hidden_title(true)
     }
