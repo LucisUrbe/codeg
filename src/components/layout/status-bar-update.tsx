@@ -118,7 +118,7 @@ export function StatusBarUpdate() {
   const [open, setOpen] = useState(false)
   const update = useAppUpdate()
 
-  if (!update) return null
+  if (!update || update.manualUpdateOnly) return null
 
   const {
     state,

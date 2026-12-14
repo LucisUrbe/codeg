@@ -295,6 +295,8 @@
     "updateTitle": "App-Update",
     "versionTitle": "Softwareupdate",
     "updateDescription": "Prüft die konfigurierte Release-Quelle auf neue Versionen und installiert sie bei Verfügbarkeit direkt.",
+    "privateBuildTitle": "Privater Build",
+    "privateBuildManualUpdate": "Erstellen Sie für ein manuelles Update eine neuere private Version und ersetzen Sie damit die aktuelle App.",
     "currentVersion": "Aktuelle Version",
     "upgradableVersion": "Neueste Version",
     "none": "Keine",

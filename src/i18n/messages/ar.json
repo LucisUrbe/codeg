@@ -295,6 +295,8 @@
     "updateTitle": "تحديث التطبيق",
     "versionTitle": "تحديث البرنامج",
     "updateDescription": "تحقق من المصدر المهيأ للإصدارات الأحدث وثبّت التحديث مباشرة عند توفره.",
+    "privateBuildTitle": "بنية خاصة",
+    "privateBuildManualUpdate": "للتحديث يدويًا، أنشئ إصدارًا خاصًا أحدث واستبدل به التطبيق الحالي.",
     "currentVersion": "الإصدار الحالي",
     "upgradableVersion": "أحدث إصدار",
     "none": "لا يوجد",

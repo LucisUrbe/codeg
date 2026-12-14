@@ -22,6 +22,7 @@ import {
   getCurrentAppVersion,
   getRunningServerVersion,
   getServerUpdateStatus,
+  isManualUpdateDesktop,
   normalizeAppUpdateError,
   readServerVersionStrict,
   restartApp,
@@ -107,6 +108,7 @@ export interface UpdateContextValue {
 
   /** The newer release, or null when up to date / not yet checked. */
   available: AppUpdateInfo | null
+  manualUpdateOnly: boolean
   /** The running version, from the last check (or "" before the first one). */
   currentVersion: string
   /** A check is in flight. */
@@ -194,6 +196,19 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false)
 
   // ─── Availability ───────────────────────────────────────────────────────
+  const [manualUpdateHost, setManualUpdateHost] = useState(false)
+  const manualUpdateHostRef = useRef(false)
+  const manualUpdateOnly = isManualUpdateDesktop() || manualUpdateHost
+  const isManualUpdateOnly = useCallback(
+    () => isManualUpdateDesktop() || manualUpdateHostRef.current,
+    []
+  )
+  const applyHostUpdatePolicy = useCallback((manualOnly: boolean) => {
+    // In-flight checks and callbacks can see the policy before React renders.
+    manualUpdateHostRef.current = manualOnly
+    setManualUpdateHost(manualOnly)
+  }, [])
+
   const [available, setAvailable] = useState<AppUpdateInfo | null>(null)
   const [currentVersion, setCurrentVersion] = useState("")
   const [checking, setChecking] = useState(false)
@@ -232,6 +247,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
    * recorded while we sat idle. */
   const adoptCached = useCallback(
     (cached: CachedUpdateCheck) => {
+      if (isManualUpdateOnly()) return
       // Ahead of the freshness guard on purpose. A sibling window's "Later"
       // leaves `cached.at` untouched, so gating this read on a newer cache
       // would strand every window that already holds the same answer: they'd
@@ -266,18 +282,19 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
         setCurrentVersion(cached.currentVersion)
       }
     },
-    [syncDismissed]
+    [isManualUpdateOnly, syncDismissed]
   )
 
   // Seed from the persisted result once on mount, so a reload shows the badge
   // immediately rather than going quiet until the next check. Reading storage
   // during render would break the static-export pass, so it happens here.
   useEffect(() => {
+    if (manualUpdateOnly) return
     // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only storage read after mount (static-export hydration)
     syncDismissed()
     const last = readLastCheck()
     if (last) adoptCached(last)
-  }, [adoptCached, syncDismissed])
+  }, [adoptCached, manualUpdateOnly, syncDismissed])
 
   // `storage` fires in the OTHER windows of this origin, so what one workspace
   // window learns reaches its siblings right away instead of at whatever point
@@ -285,7 +302,9 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
   // this is the immediate path, that one is the reliable fallback if a webview
   // doesn't deliver the event across windows.
   useEffect(() => {
+    if (manualUpdateOnly) return
     const onStorage = (event: StorageEvent) => {
+      if (isManualUpdateOnly()) return
       const key = event.key
       // A null key means storage was cleared wholesale — that touches both.
       if (
@@ -308,7 +327,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     }
     window.addEventListener("storage", onStorage)
     return () => window.removeEventListener("storage", onStorage)
-  }, [adoptCached, syncDismissed])
+  }, [adoptCached, isManualUpdateOnly, manualUpdateOnly, syncDismissed])
 
   // Mirror state into a ref so the action callbacks read the latest snapshot
   // without being re-created on every transition.
@@ -417,90 +436,11 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
   // The single follow-up pass owed to callers who arrived while that round-trip
   // was already running. See `refreshLocalStatus`.
   const trailingRefreshRef = useRef<Promise<void> | null>(null)
-  // `refreshLocalStatus`, for `runCheck` above its declaration.
-  const refreshLocalStatusRef = useRef<() => Promise<void>>(() =>
+  // Let stale-cache invalidation and the scheduler call the latest check
+  // without re-arming the scheduler on every render.
+  const checkNowRef = useRef<UpdateContextValue["checkNow"]>(() =>
     Promise.resolve()
   )
-
-  const runCheck = useCallback(
-    async (silent: boolean) => {
-      setChecking(true)
-      try {
-        // Read what would block installing an update before asking whether
-        // one exists, so an offer never comes with a verdict older than the
-        // check itself. Before, not after: nothing may run between an answer
-        // and its publication, or a refresh there that found another process
-        // running could no longer discard that answer. The status refresh
-        // stays the verdict's only writer.
-        await refreshLocalStatusRef.current().catch(() => {})
-        if (!mountedRef.current) return
-        const result = await checkAppUpdateInfo()
-        if (!mountedRef.current) return
-        setCurrentVersion(result.currentVersion)
-        setAvailable(result.update)
-        setSelfUpdateSupported(result.selfUpdateSupported ?? false)
-        setLiveProgress(result.liveProgress ?? false)
-        setRuntime(result.runtime)
-        setRollbackAvailable(result.rollbackAvailable ?? false)
-        setCheckError(null)
-
-        const now = Date.now()
-        writeLastCheck({
-          at: now,
-          currentVersion: result.currentVersion,
-          info: result.update,
-        })
-        appliedAtRef.current = now
-        appliedOfferRef.current = result.update?.version ?? null
-        appliedBaselineRef.current = result.currentVersion || null
-        setLastCheckedAt(new Date(now))
-
-        // A dismissal silences exactly one release. Once that release is no
-        // longer the newest thing on offer, drop it so the next one surfaces.
-        setDismissedVersion((prev) => {
-          if (!prev || prev === result.update?.version) return prev
-          writeDismissedVersion(null)
-          return null
-        })
-      } catch (err) {
-        const { rawMessage } = normalizeAppUpdateError(err)
-        if (mountedRef.current) setCheckError(rawMessage)
-        if (!silent) {
-          const reason = describeAppUpdateError(err, "check")
-          toast.error(
-            t("checkUpdateFailed", {
-              message: t(reason.key, reason.values),
-            })
-          )
-        }
-        console.error("[Update] check failed:", err)
-      } finally {
-        if (mountedRef.current) setChecking(false)
-      }
-    },
-    [t]
-  )
-
-  const checkNow = useCallback(
-    (opts?: { silent?: boolean }) => {
-      const existing = inFlightCheckRef.current
-      if (existing) return existing
-      const p = runCheck(opts?.silent ?? true).finally(() => {
-        inFlightCheckRef.current = null
-      })
-      inFlightCheckRef.current = p
-      return p
-    },
-    [runCheck]
-  )
-
-  // Mirrored into a ref so the scheduler below can mount once — re-arming it on
-  // every lifecycle transition would keep resetting the interval and the
-  // first-check delay.
-  const checkNowRef = useRef(checkNow)
-  useEffect(() => {
-    checkNowRef.current = checkNow
-  }, [checkNow])
 
   /**
    * Drop an availability answer that was computed against a different running
@@ -518,23 +458,27 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
    * Comparing baselines rather than release versions also covers rollbacks and
    * sideways installs, with no need for a semver comparator.
    */
-  const discardStaleAvailability = useCallback((running: string) => {
-    const cached = readLastCheck()
-    const cacheStale =
-      !!cached?.currentVersion && cached.currentVersion !== running
-    const memoryStale =
-      !!appliedBaselineRef.current && appliedBaselineRef.current !== running
-    if (cacheStale) clearLastCheck()
-    if (!cacheStale && !memoryStale) return
-    appliedAtRef.current = 0
-    appliedOfferRef.current = null
-    appliedBaselineRef.current = null
-    setAvailable(null)
-    setLastCheckedAt(null)
-    // Ask again now: waiting for the next scheduled tick could leave the UI
-    // blank for 6h if this landed after the startup timer had already run.
-    void checkNowRef.current({ silent: true })
-  }, [])
+  const discardStaleAvailability = useCallback(
+    (running: string) => {
+      if (isManualUpdateOnly()) return
+      const cached = readLastCheck()
+      const cacheStale =
+        !!cached?.currentVersion && cached.currentVersion !== running
+      const memoryStale =
+        !!appliedBaselineRef.current && appliedBaselineRef.current !== running
+      if (cacheStale) clearLastCheck()
+      if (!cacheStale && !memoryStale) return
+      appliedAtRef.current = 0
+      appliedOfferRef.current = null
+      appliedBaselineRef.current = null
+      setAvailable(null)
+      setLastCheckedAt(null)
+      // Ask again now: waiting for the next scheduled tick could leave the UI
+      // blank for 6h if this landed after the startup timer had already run.
+      void checkNowRef.current({ silent: true })
+    },
+    [isManualUpdateOnly]
+  )
 
   /**
    * Refresh the LOCAL facts (running version, self-update capability, rollback
@@ -554,6 +498,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
           if (status) {
             running = status.currentVersion
             if (mountedRef.current) {
+              applyHostUpdatePolicy(status.manualUpdateOnly === true)
               setSelfUpdateSupported(status.selfUpdateSupported)
               setLiveProgress(status.liveProgress ?? false)
               setRuntime(status.runtime)
@@ -579,7 +524,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     if (!running || !mountedRef.current) return
     setCurrentVersion(running)
     discardStaleAvailability(running)
-  }, [discardStaleAvailability])
+  }, [applyHostUpdatePolicy, discardStaleAvailability])
 
   const startRefresh = useCallback((): Promise<void> => {
     const p = runRefresh().finally(() => {
@@ -622,9 +567,88 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     trailingRefreshRef.current = next
     return next
   }, [startRefresh])
+
+  const runCheck = useCallback(
+    async (silent: boolean) => {
+      setChecking(true)
+      try {
+        // Read what would block installing an update before asking whether
+        // one exists, so an offer never comes with a verdict older than the
+        // check itself. Before, not after: nothing may run between an answer
+        // and its publication, or a refresh there that found another process
+        // running could no longer discard that answer. The status refresh
+        // stays the verdict's only writer.
+        await refreshLocalStatus().catch(() => {})
+        if (!mountedRef.current || isManualUpdateOnly()) return
+        const result = await checkAppUpdateInfo()
+        if (!mountedRef.current || isManualUpdateOnly()) return
+        setCurrentVersion(result.currentVersion)
+        if (result.manualUpdateOnly) {
+          applyHostUpdatePolicy(true)
+          return
+        }
+        setAvailable(result.update)
+        setSelfUpdateSupported(result.selfUpdateSupported ?? false)
+        setLiveProgress(result.liveProgress ?? false)
+        setRuntime(result.runtime)
+        setRollbackAvailable(result.rollbackAvailable ?? false)
+        setCheckError(null)
+
+        const now = Date.now()
+        writeLastCheck({
+          at: now,
+          currentVersion: result.currentVersion,
+          info: result.update,
+        })
+        appliedAtRef.current = now
+        appliedOfferRef.current = result.update?.version ?? null
+        appliedBaselineRef.current = result.currentVersion || null
+        setLastCheckedAt(new Date(now))
+
+        // A dismissal silences exactly one release. Once that release is no
+        // longer the newest thing on offer, drop it so the next one surfaces.
+        setDismissedVersion((prev) => {
+          if (!prev || prev === result.update?.version) return prev
+          writeDismissedVersion(null)
+          return null
+        })
+      } catch (err) {
+        if (isManualUpdateOnly()) return
+        const { rawMessage } = normalizeAppUpdateError(err)
+        if (mountedRef.current) setCheckError(rawMessage)
+        if (!silent) {
+          const reason = describeAppUpdateError(err, "check")
+          toast.error(
+            t("checkUpdateFailed", {
+              message: t(reason.key, reason.values),
+            })
+          )
+        }
+        console.error("[Update] check failed:", err)
+      } finally {
+        if (mountedRef.current) setChecking(false)
+      }
+    },
+    [applyHostUpdatePolicy, isManualUpdateOnly, refreshLocalStatus, t]
+  )
+
+  const checkNow = useCallback(
+    (opts?: { silent?: boolean }) => {
+      if (isManualUpdateOnly()) return Promise.resolve()
+      const existing = inFlightCheckRef.current
+      if (existing) return existing
+      const p = runCheck(opts?.silent ?? true).finally(() => {
+        inFlightCheckRef.current = null
+      })
+      inFlightCheckRef.current = p
+      return p
+    },
+    [isManualUpdateOnly, runCheck]
+  )
+
   useEffect(() => {
-    refreshLocalStatusRef.current = refreshLocalStatus
-  }, [refreshLocalStatus])
+    checkNowRef.current = checkNow
+  }, [checkNow])
 
   // Local status is cheap and offline-safe, so seed it right away rather than
   // waiting out the first manifest check.
@@ -649,14 +673,14 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
   // back. A success relaunches the app/server, so only the failure path needs
   // covering here.
   useEffect(() => {
-    if (state.status === "error") void refreshLocalStatus()
-  }, [state.status, refreshLocalStatus])
+    if (!manualUpdateOnly && state.status === "error") void refreshLocalStatus()
+  }, [manualUpdateOnly, state.status, refreshLocalStatus])
 
   // What blocks an in-place update gets fixed outside codeg (a chown, a
   // remount), typically in another window. Look again when the user comes
   // back, rather than keeping the manual route up until a reconnect or reload.
   useEffect(() => {
-    if (!selfUpdateBlocker) return
+    if (manualUpdateOnly || !selfUpdateBlocker) return
     const recheck = () => {
       if (!document.hidden) void refreshLocalStatus()
     }
@@ -666,7 +690,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("focus", recheck)
       document.removeEventListener("visibilitychange", recheck)
     }
-  }, [selfUpdateBlocker, refreshLocalStatus])
+  }, [manualUpdateOnly, selfUpdateBlocker, refreshLocalStatus])
 
   // Floor between automatic attempts, so a failing check (which deliberately
   // does NOT record a completion time, so recovery isn't blocked for 6h) can't
@@ -674,16 +698,17 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
   const lastAttemptRef = useRef(0)
 
   const dismissAvailable = useCallback(() => {
-    if (!available) return
+    if (isManualUpdateOnly() || !available) return
     writeDismissedVersion(available.version)
     setDismissedVersion(available.version)
-  }, [available])
+  }, [available, isManualUpdateOnly])
 
   useEffect(() => {
+    if (manualUpdateOnly) return
     let cancelled = false
 
     const maybeCheck = () => {
-      if (cancelled) return
+      if (cancelled || isManualUpdateOnly()) return
       // Storage is the cross-window source of truth. Adopt a sibling window's
       // newer answer BEFORE deciding whether to fetch: it is what suppresses
       // our own request, so skipping without taking it would leave this window
@@ -713,12 +738,12 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       clearInterval(interval)
       document.removeEventListener("visibilitychange", onVisibility)
     }
-    // `adoptCached` is stable, so this still arms exactly once.
-  }, [adoptCached])
+  }, [adoptCached, isManualUpdateOnly, manualUpdateOnly])
 
   // ─── Actions ────────────────────────────────────────────────────────────
 
   const startUpdate = useCallback(async () => {
+    if (isManualUpdateOnly()) return
     try {
       const snap = await startAppUpdate()
       applyState(snap)
@@ -730,9 +755,10 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       toast.error(t("installFailed", { message: rawMessage }))
       console.error("[Update] start failed:", err)
     }
-  }, [applyState, t])
+  }, [applyState, isManualUpdateOnly, t])
 
   const restart = useCallback(async () => {
+    if (isManualUpdateOnly()) return
     setIsRestarting(true)
     // Desktop relaunches the whole app — nothing to verify, the new process
     // boots into the updated build.
@@ -852,7 +878,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       setRestartCountdown(null)
       setIsRestarting(false)
     }
-  }, [t])
+  }, [isManualUpdateOnly, t])
 
   const rollback = useCallback(async () => {
     setIsRollingBack(true)
@@ -927,13 +953,14 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     restartCountdown !== null ||
     state.status === "restarting"
 
-  // Desktop always drives the Tauri updater; a server only when it speaks the
+  // Eligible desktops drive the Tauri updater; a server only when it speaks the
   // detached live-progress protocol (older ones would block on the legacy
   // endpoint) and reports nothing in the way (an in-place update it already
   // knows would fail), so anything else falls back to a "view release" link.
   const canInstallInPlace =
-    usesTauriUpdater() ||
-    (selfUpdateSupported && liveProgress && !selfUpdateBlocker)
+    !manualUpdateOnly &&
+    (usesTauriUpdater() ||
+      (selfUpdateSupported && liveProgress && !selfUpdateBlocker))
 
   const value = useMemo<UpdateContextValue>(
     () => ({
@@ -944,18 +971,19 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       isRestarting,
       hydrated,
       isBusy,
-      available,
+      available: manualUpdateOnly ? null : available,
+      manualUpdateOnly,
       currentVersion,
-      checking,
-      checkError,
-      lastCheckedAt,
-      selfUpdateSupported,
+      checking: !manualUpdateOnly && checking,
+      checkError: manualUpdateOnly ? null : checkError,
+      lastCheckedAt: manualUpdateOnly ? null : lastCheckedAt,
+      selfUpdateSupported: !manualUpdateOnly && selfUpdateSupported,
       liveProgress,
       runtime,
-      rollbackAvailable,
-      selfUpdateBlocker,
+      rollbackAvailable: !manualUpdateOnly && rollbackAvailable,
+      selfUpdateBlocker: manualUpdateOnly ? null : selfUpdateBlocker,
       canInstallInPlace,
-      dismissedVersion,
+      dismissedVersion: manualUpdateOnly ? null : dismissedVersion,
       checkNow,
       dismissAvailable,
       refreshLocalStatus,
@@ -972,6 +1000,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       hydrated,
       isBusy,
       available,
+      manualUpdateOnly,
       currentVersion,
       checking,
       checkError,

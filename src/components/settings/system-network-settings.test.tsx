@@ -10,6 +10,8 @@ import { NextIntlClientProvider } from "next-intl"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const call = vi.fn()
+let privateDesktop = false
+const checkPrivateDesktop = vi.fn(async () => {})
 // Capture the provider's app_update_state handler so tests can push live
 // lifecycle transitions.
 //
@@ -30,10 +32,30 @@ const subscribe = vi.fn(
 
 vi.mock("@/lib/transport", () => ({
   getTransport: () => ({ call, subscribe }),
-  isDesktop: () => false,
+  isDesktop: () => privateDesktop,
   isRemoteDesktopMode: () => false,
   getActiveRemoteConnectionId: () => null,
 }))
+vi.mock("@/hooks/use-platform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/use-platform")>()),
+  detectPlatform: () => "macos",
+}))
+vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "0.54.2" }))
+vi.mock("@/components/providers/update-provider", async (importOriginal) => {
+  const provider =
+    await importOriginal<
+      typeof import("@/components/providers/update-provider")
+    >()
+  return {
+    ...provider,
+    useAppUpdate: () => {
+      const update = provider.useAppUpdate()
+      return privateDesktop && update
+        ? { ...update, checkNow: checkPrivateDesktop }
+        : update
+    },
+  }
+})
 
 vi.mock("@/lib/api", () => ({
   getSystemProxySettings: vi.fn(),
@@ -77,10 +99,8 @@ vi.mock("sonner", () => ({
 // login items would ask the wrong machine — the regression a single flag
 // cannot catch. Both default to the web build (section hidden).
 //
-// The transport double above deliberately keeps its own `isDesktop` at false
-// whatever these say: `usesTauriUpdater()` reads it from there, and a true
-// would send the update provider into the Tauri updater plugin, which does not
-// exist under jsdom. Nothing in the section under test consults it.
+// The transport double above controls the updater policy independently of
+// these launch-at-login tests.
 let desktopShell = false
 let remoteWorkspace = false
 vi.mock("@/lib/platform", () => ({
@@ -154,6 +174,8 @@ beforeEach(() => {
   mockGetAutostart.mockReset()
   mockSetAutostart.mockReset()
   desktopShell = false
+  privateDesktop = false
+  checkPrivateDesktop.mockClear()
   remoteWorkspace = false
   liveHandler = null
   // The provider caches the last availability check in localStorage, which
@@ -169,7 +191,11 @@ beforeEach(() => {
 // check never reports that).
 function liveServerCalls(
   snapshot: unknown,
-  server: { update?: unknown; selfUpdateBlocker?: unknown } = {}
+  server: {
+    update?: unknown
+    selfUpdateBlocker?: unknown
+    manualUpdateOnly?: boolean
+  } = {}
 ) {
   return async (endpoint: string) => {
     if (endpoint === "check_app_update") {
@@ -194,6 +220,7 @@ function liveServerCalls(
         rollbackAvailable: true,
         liveProgress: true,
         selfUpdateBlocker: server.selfUpdateBlocker,
+        manualUpdateOnly: server.manualUpdateOnly,
       }
     }
     if (endpoint === "health") return { version: "0.16.0" }
@@ -201,6 +228,59 @@ function liveServerCalls(
     throw new Error(`unexpected endpoint: ${endpoint}`)
   }
 }
+
+describe("SystemNetworkSettings — private updates", () => {
+  it("shows the installed version and skips the settings mount check on local macOS", async () => {
+    privateDesktop = true
+    mockGetProxy.mockResolvedValue({ enabled: false, proxy_url: null })
+    call.mockImplementation(
+      liveServerCalls({ seq: 2, status: "error", error: "Old update failure" })
+    )
+
+    renderWithIntl()
+
+    expect(
+      await screen.findByRole("heading", { name: "Private build · v0.54.2" })
+    ).toBeVisible()
+    expect(
+      screen.getByText(enMessages.SystemSettings.privateBuildManualUpdate)
+    ).toBeVisible()
+    expect(checkPrivateDesktop).not.toHaveBeenCalled()
+    expect(call).not.toHaveBeenCalledWith("check_app_update")
+    expect(
+      screen.queryByRole("button", { name: /check for updates/i })
+    ).toBeNull()
+    expect(screen.queryByText(/Old update failure|Update error/)).toBeNull()
+  })
+
+  it("hides release and rollback controls when the embedded host declares manual updates", async () => {
+    mockGetProxy.mockResolvedValue({ enabled: false, proxy_url: null })
+    call.mockImplementation(
+      liveServerCalls({ seq: 1, status: "idle" }, { manualUpdateOnly: true })
+    )
+    localStorage.setItem(
+      "codeg.updateCheck.last",
+      JSON.stringify({
+        at: Date.now(),
+        currentVersion: "0.16.0",
+        info: { version: "0.17.0", body: "Cached release notes" },
+      })
+    )
+
+    renderWithIntl()
+
+    expect(
+      await screen.findByRole("heading", { name: "Private build · v0.16.0" })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("button", {
+        name: /upgrade|view .*release|roll back/i,
+      })
+    ).toBeNull()
+    expect(screen.queryByText("Cached release notes")).toBeNull()
+    expect(call).not.toHaveBeenCalledWith("check_app_update")
+  })
+})
 
 // What the server reports for an install directory it can't write.
 const UNWRITABLE_BIN = {

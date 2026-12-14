@@ -295,6 +295,8 @@
     "updateTitle": "앱 업데이트",
     "versionTitle": "소프트웨어 업데이트",
     "updateDescription": "설정된 릴리스 소스에서 새 버전을 확인하고 가능하면 바로 설치합니다.",
+    "privateBuildTitle": "비공개 빌드",
+    "privateBuildManualUpdate": "수동으로 업데이트하려면 더 최신 비공개 버전을 빌드하여 현재 앱을 교체하세요.",
     "currentVersion": "현재 버전",
     "upgradableVersion": "최신 버전",
     "none": "없음",

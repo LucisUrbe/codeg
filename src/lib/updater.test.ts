@@ -1,16 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { PlatformType } from "@/hooks/use-platform"
 
 const call = vi.fn()
 // Flipped per-test so the desktop (Tauri plugin) branch of the updater can be
 // exercised alongside the server one.
 let desktop = false
+let remoteDesktop = false
+let platform: PlatformType = "linux"
 
 vi.mock("@/lib/transport", () => ({
   getTransport: () => ({ call }),
   isDesktop: () => desktop,
-  isRemoteDesktopMode: () => false,
+  isRemoteDesktopMode: () => remoteDesktop,
   getActiveRemoteConnectionId: () => null,
 }))
+vi.mock("@/hooks/use-platform", () => ({ detectPlatform: () => platform }))
 
 const tauriGetVersion = vi.fn(async () => "0.21.8")
 const tauriCheck = vi.fn()
@@ -20,6 +24,8 @@ vi.mock("@tauri-apps/api/app", () => ({
 vi.mock("@tauri-apps/plugin-updater", () => ({
   check: (options?: { timeout?: number }) => tauriCheck(options),
 }))
+const tauriRelaunch = vi.fn(async () => {})
+vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: tauriRelaunch }))
 
 import {
   appUpdateErrorMessageKey,
@@ -30,10 +36,15 @@ import {
   getCurrentAppVersion,
   getRunningServerVersion,
   getServerUpdateStatus,
+  isManualUpdateDesktop,
   isOwnServerRestartRunning,
   normalizeAppUpdateError,
   readServerVersionStrict,
+  relaunchApp,
+  restartApp,
+  startAppUpdate,
   subscribeOwnServerRestart,
+  usesTauriUpdater,
   waitForServerHealthy,
 } from "@/lib/updater"
 
@@ -247,8 +258,64 @@ describe("checkAppUpdateInfo", () => {
     call.mockReset()
     tauriCheck.mockReset()
     tauriGetVersion.mockClear()
+    tauriRelaunch.mockClear()
     desktop = false
+    remoteDesktop = false
+    platform = "linux"
   })
+
+  it("reads the installed version for private macOS without checking the release source", async () => {
+    desktop = true
+    platform = "macos"
+
+    expect(usesTauriUpdater()).toBe(true)
+    expect(isManualUpdateDesktop()).toBe(true)
+    await expect(checkAppUpdateInfo()).resolves.toEqual({
+      currentVersion: "0.21.8",
+      update: null,
+      manualUpdateOnly: true,
+    })
+    expect(tauriGetVersion).toHaveBeenCalledOnce()
+    expect(tauriCheck).not.toHaveBeenCalled()
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it("rejects private macOS installs before IPC and preserves relaunch routing", async () => {
+    desktop = true
+    platform = "macos"
+
+    await expect(startAppUpdate()).rejects.toThrow(/updated manually/)
+    expect(call).not.toHaveBeenCalled()
+
+    await restartApp()
+    await relaunchApp()
+    expect(call.mock.calls).toEqual([["restart_app"]])
+    expect(tauriRelaunch).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ["a remote desktop window", true],
+    ["a browser", false],
+  ] as const)(
+    "keeps server update routing for %s on macOS",
+    async (_, shell) => {
+      desktop = shell
+      remoteDesktop = shell
+      platform = "macos"
+      const result = { currentVersion: "0.54.0", update: null }
+      const state = { seq: 1, status: "downloading" }
+      call.mockResolvedValueOnce(result).mockResolvedValueOnce(state)
+
+      expect(isManualUpdateDesktop()).toBe(false)
+      await expect(checkAppUpdateInfo()).resolves.toEqual(result)
+      await expect(startAppUpdate()).resolves.toEqual(state)
+      expect(call.mock.calls).toEqual([
+        ["check_app_update"],
+        ["perform_app_update"],
+      ])
+      expect(tauriCheck).not.toHaveBeenCalled()
+    }
+  )
 
   it("passes the server's answer through unchanged", async () => {
     call.mockResolvedValueOnce({

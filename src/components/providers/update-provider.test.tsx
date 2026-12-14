@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 import { render, screen, act, waitFor } from "@testing-library/react"
 import { NextIntlClientProvider } from "next-intl"
+import { toast } from "sonner"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AppUpdateState } from "@/lib/updater"
 
@@ -19,6 +20,7 @@ const fireReconnect = () => {
   for (const cb of [...reconnectCbs]) cb()
 }
 let liveHandler: ((s: AppUpdateState) => void) | null = null
+let localMac = false
 
 // What `check_app_update` answers. A function so a test can hang it, throw, or
 // vary the reply per call.
@@ -69,10 +71,14 @@ const onReconnect = vi.fn((cb: () => void) => {
 
 vi.mock("@/lib/transport", () => ({
   getTransport: () => ({ call, subscribe, onReconnect }),
-  isDesktop: () => false,
+  isDesktop: () => localMac,
   isRemoteDesktopMode: () => false,
   getActiveRemoteConnectionId: () => null,
 }))
+vi.mock("@/hooks/use-platform", () => ({ detectPlatform: () => "macos" }))
+vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "0.54.0" }))
+const tauriCheck = vi.fn(async () => null)
+vi.mock("@tauri-apps/plugin-updater", () => ({ check: tauriCheck }))
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
@@ -99,6 +105,7 @@ const makeTree = () => (
 const text = () => screen.getByTestId("status").textContent
 
 beforeEach(() => {
+  localMac = false
   call.mockClear()
   subscribe.mockClear()
   onReconnect.mockClear()
@@ -297,6 +304,134 @@ const availabilityTree = () => (
 
 const checkCalls = () =>
   call.mock.calls.filter(([e]) => e === "check_app_update").length
+
+describe("UpdateProvider — private builds", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    tauriCheck.mockClear()
+    vi.mocked(toast.error).mockClear()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it.each(["0.54.0", "0.53.0"])(
+    "ignores a cached offer for v%s and keeps update actions quiet on local macOS",
+    async (baseline) => {
+      localMac = true
+      const cache = JSON.stringify({
+        at: Date.now(),
+        currentVersion: baseline,
+        info: { version: "0.55.0", body: "Official release" },
+      })
+      localStorage.setItem(LAST_CHECK_KEY, cache)
+      localStorage.setItem(DISMISSED_KEY, "0.55.0")
+
+      await act(async () => {
+        render(availabilityTree())
+      })
+      const callsBeforeActions = call.mock.calls.length
+      await act(async () => {
+        const newerOffer = JSON.stringify({
+          at: Date.now() + 1,
+          currentVersion: "0.51.0",
+          info: { version: "0.56.0", body: "Another release" },
+        })
+        localStorage.setItem(LAST_CHECK_KEY, newerOffer)
+        window.dispatchEvent(
+          new StorageEvent("storage", { key: LAST_CHECK_KEY })
+        )
+        document.dispatchEvent(new Event("visibilitychange"))
+        await vi.advanceTimersByTimeAsync(2 * 6 * 60 * 60 * 1000 + 8000)
+        await ctx!.checkNow({ silent: false })
+        await ctx!.startUpdate()
+        await ctx!.restart()
+        expect(localStorage.getItem(LAST_CHECK_KEY)).toBe(newerOffer)
+      })
+
+      expect(ctx).toMatchObject({
+        manualUpdateOnly: true,
+        currentVersion: "0.54.0",
+        available: null,
+        dismissedVersion: null,
+        checking: false,
+        checkError: null,
+        lastCheckedAt: null,
+        canInstallInPlace: false,
+        isBusy: false,
+      })
+      expect(offers).toEqual([])
+      expect(call).toHaveBeenCalledTimes(callsBeforeActions)
+      expect(tauriCheck).not.toHaveBeenCalled()
+      expect(toast.error).not.toHaveBeenCalled()
+    }
+  )
+
+  it("stops an in-flight check when the embedded host reports manual updates", async () => {
+    const cache = JSON.stringify({
+      at: Date.now(),
+      currentVersion: "0.53.0",
+      info: { version: "0.55.0", body: "Official release" },
+    })
+    localStorage.setItem(LAST_CHECK_KEY, cache)
+    let finishStatus!: () => void
+    const statusGate = new Promise<void>((resolve) => {
+      finishStatus = resolve
+    })
+    callImpl = async (endpoint) => {
+      if (endpoint === "app_update_state") return snapshot
+      if (endpoint === "app_update_status") {
+        await statusGate
+        return { currentVersion: "0.54.0", manualUpdateOnly: true }
+      }
+      throw new Error(`unexpected endpoint: ${endpoint}`)
+    }
+    render(availabilityTree())
+    expect(ctx?.available?.version).toBe("0.55.0")
+
+    await act(async () => {
+      const pending = ctx!.checkNow({ silent: false })
+      finishStatus()
+      await pending
+      await vi.advanceTimersByTimeAsync(6 * 60 * 60 * 1000)
+    })
+
+    expect(ctx).toMatchObject({
+      manualUpdateOnly: true,
+      currentVersion: "0.54.0",
+      available: null,
+      lastCheckedAt: null,
+      canInstallInPlace: false,
+    })
+    expect(checkCalls()).toBe(0)
+    expect(localStorage.getItem(LAST_CHECK_KEY)).toBe(cache)
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it("accepts manual-only policy from a check response without caching it", async () => {
+    checkResult = () => ({
+      currentVersion: "0.54.0",
+      manualUpdateOnly: true,
+      update: null,
+    })
+    await act(async () => {
+      render(availabilityTree())
+    })
+    await act(async () => {
+      await ctx!.checkNow()
+    })
+
+    expect(ctx).toMatchObject({
+      manualUpdateOnly: true,
+      currentVersion: "0.54.0",
+      lastCheckedAt: null,
+    })
+    expect(localStorage.getItem(LAST_CHECK_KEY)).toBeNull()
+    await ctx!.checkNow()
+    expect(checkCalls()).toBe(1)
+  })
+})
 
 describe("UpdateProvider — availability", () => {
   it("restores the last result from storage so a reload isn't briefly blind", async () => {
