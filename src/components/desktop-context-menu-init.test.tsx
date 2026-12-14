@@ -124,7 +124,8 @@ afterEach(() => {
 describe("DesktopContextMenuInit window scope", () => {
   it.each([
     ["V01 main", "main"],
-    ["V02 remote workspace", "remote-7"],
+    ["V02 remote workspace", "remote-workspace-7"],
+    ["V02 remote settings", "remote-settings-7"],
   ])("suppresses an unclaimed secondary click in %s", (_, label) => {
     window.__TAURI_INTERNALS__ = tauriWindow(label)
     const bubbled = vi.fn()
