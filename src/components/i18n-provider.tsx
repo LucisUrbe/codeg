@@ -24,6 +24,7 @@ import {
   type IntlLocale,
 } from "@/lib/i18n"
 import { getSystemLanguageSettings } from "@/lib/api"
+import { isRemoteDesktopMode } from "@/lib/transport"
 import { disposeTauriListener } from "@/lib/tauri-listener"
 import { AppBootLoading } from "@/components/layout/app-boot-loading"
 import type { AppLocale, SystemLanguageSettings } from "@/lib/types"
@@ -57,6 +58,9 @@ function getSystemLocaleServerSnapshot(): string {
 
 function persistLanguageSettings(settings: SystemLanguageSettings) {
   if (typeof window === "undefined") return
+  // Remote settings belong to the remote server. A write to the shared
+  // storage key would also change the locale of the local desktop windows.
+  if (isRemoteDesktopMode()) return
 
   try {
     window.localStorage.setItem(
@@ -97,12 +101,14 @@ export function AppI18nProvider({
   initialLocale = "en",
 }: AppI18nProviderProps) {
   const initialAppLocale = fromIntlLocale(initialLocale)
-  const [languageSettings, setLanguageSettingsState] =
-    useState<SystemLanguageSettings>({
-      mode: "manual",
-      language: initialAppLocale,
-    })
+  const [loadedSettings, setLanguageSettingsState] =
+    useState<SystemLanguageSettings | null>(null)
+  const languageSettings = useMemo<SystemLanguageSettings>(
+    () => loadedSettings ?? { mode: "manual", language: initialAppLocale },
+    [initialAppLocale, loadedSettings]
+  )
   const [languageSettingsLoaded, setLanguageSettingsLoaded] = useState(false)
+  const hasLanguageSettings = loadedSettings !== null
   // Starts from the English messages bundled with this module, never from
   // messages handed over by the server: a prop here would be serialized into
   // every route's HTML and RSC payloads (see the root layout).
@@ -217,20 +223,26 @@ export function AppI18nProvider({
     persistLanguageCookies(languageSettings, appLocale)
   }, [appLocale, languageSettings, languageSettingsLoaded])
 
-  // Push the resolved locale to the system tray menu (Tauri only). The
-  // tray was built once at app startup with whatever was persisted then,
-  // so without this it would stay stale after a language change.
+  // Native menus start with the persisted locale. The app can still boot
+  // after a load failure, but only real settings may replace the native locale.
   useEffect(() => {
+    if (!languageSettingsLoaded || !hasLanguageSettings) return
     if (typeof window === "undefined") return
     if (!("__TAURI_INTERNALS__" in window)) return
+    let cancelled = false
     void import("@/lib/tauri")
-      .then((t) => t.setTrayLocale(appLocale))
+      .then(({ setTrayLocale }) => {
+        if (!cancelled) return setTrayLocale(appLocale)
+      })
       .catch(() => {
         // Tray refresh is best-effort: the tray may not be installed
         // (Linux without a status-bar host), and a stale label is a
         // smaller problem than crashing the i18n provider.
       })
-  }, [appLocale])
+    return () => {
+      cancelled = true
+    }
+  }, [appLocale, hasLanguageSettings, languageSettingsLoaded])
 
   useEffect(() => {
     if (appLocale === messagesLocale) {
