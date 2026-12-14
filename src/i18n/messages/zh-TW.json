@@ -298,6 +298,8 @@
     "updateTitle": "應用程式升級",
     "versionTitle": "軟體更新",
     "updateDescription": "點擊檢查後會從設定的發布來源拉取最新版本資訊，有新版本時可直接下載並安裝。",
+    "privateBuildTitle": "私人建置",
+    "privateBuildManualUpdate": "此版本採用手動更新。請建置新版私人應用程式並替換目前的版本。",
     "currentVersion": "目前版本",
     "upgradableVersion": "最新版本",
     "none": "暫無",

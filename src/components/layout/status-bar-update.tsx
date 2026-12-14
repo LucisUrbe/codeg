@@ -141,7 +141,7 @@ export function StatusBarUpdate({
   const [seenAnnouncementSeq, setSeenAnnouncementSeq] =
     useState(announcementSeq)
 
-  if (!update) return null
+  if (!update || update.manualUpdateOnly) return null
 
   const {
     state,

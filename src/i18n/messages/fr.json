@@ -298,6 +298,8 @@
     "updateTitle": "Mise à jour de l’app",
     "versionTitle": "Mise à jour logicielle",
     "updateDescription": "Vérifiez les nouvelles versions depuis la source de publication configurée et installez-les directement si disponibles.",
+    "privateBuildTitle": "Version privée",
+    "privateBuildManualUpdate": "Pour effectuer la mise à jour manuellement, compilez une version privée plus récente et remplacez l’application actuelle.",
     "currentVersion": "Version actuelle",
     "upgradableVersion": "Dernière version",
     "none": "Aucune",

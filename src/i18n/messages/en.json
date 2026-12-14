@@ -298,6 +298,8 @@
     "updateTitle": "App Update",
     "versionTitle": "Software Update",
     "updateDescription": "Check the configured release source for newer versions and install directly when available.",
+    "privateBuildTitle": "Private build",
+    "privateBuildManualUpdate": "To update manually, build a newer private version and use it to replace the current app.",
     "currentVersion": "Current version",
     "upgradableVersion": "Latest version",
     "none": "None",

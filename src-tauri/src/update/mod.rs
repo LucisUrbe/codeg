@@ -1,9 +1,8 @@
 //! In-place self-update for the standalone server / Docker runtime.
 //!
-//! Desktop (Tauri) builds never drive this — they update through
-//! `tauri-plugin-updater`. Here the running worker downloads the signed
-//! release bundle for its platform, verifies it, swaps `codeg-server` +
-//! `codeg-mcp` + `web/` on disk (keeping `.bak`), and then restarts:
+//! The running server worker downloads the signed release bundle for its
+//! platform, verifies it, swaps `codeg-server` + `codeg-mcp` + `web/` on disk
+//! (keeping `.bak`), and then restarts:
 //!
 //! - **Supervised** (our `--supervise` parent, PID 1 in Docker): the worker
 //!   exits with [`runtime::EXIT_RESTART`] and the supervisor relaunches it
@@ -21,6 +20,9 @@ use std::time::Duration;
 pub use install::{InstallOutcome, UpdatePhase};
 pub use runtime::{capability, restart_delay_ms, runtime_label, UpdateCapability};
 pub use state::{new_handle as new_update_state_handle, AppUpdateState, AppUpdateStateHandle};
+
+pub(crate) const MANUAL_ONLY_DESKTOP: bool =
+    cfg!(all(feature = "tauri-runtime", target_os = "macos"));
 
 /// Schedule a restart that fires *after* the current HTTP response has had
 /// time to flush, so the frontend receives its acknowledgement before the
@@ -97,5 +99,17 @@ fn reexec() -> ! {
             tracing::error!("[update] re-spawn failed: {e}");
             std::process::exit(runtime::EXIT_RESTART);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_macos_desktop_updates_manually() {
+        let manual_only = std::hint::black_box(super::MANUAL_ONLY_DESKTOP);
+        #[cfg(all(feature = "tauri-runtime", target_os = "macos"))]
+        assert!(manual_only);
+        #[cfg(not(all(feature = "tauri-runtime", target_os = "macos")))]
+        assert!(!manual_only);
     }
 }

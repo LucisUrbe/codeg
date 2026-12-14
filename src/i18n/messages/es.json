@@ -298,6 +298,8 @@
     "updateTitle": "Actualización de la app",
     "versionTitle": "Actualización de software",
     "updateDescription": "Comprueba versiones más nuevas en la fuente de versiones configurada e instálalas directamente cuando estén disponibles.",
+    "privateBuildTitle": "Compilación privada",
+    "privateBuildManualUpdate": "Para actualizar manualmente, compila una versión privada más reciente y sustituye la aplicación actual.",
     "currentVersion": "Versión actual",
     "upgradableVersion": "Última versión",
     "none": "Ninguna",

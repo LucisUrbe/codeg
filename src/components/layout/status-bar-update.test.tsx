@@ -51,6 +51,7 @@ function makeCtx(overrides: Partial<UpdateContextValue>): UpdateContextValue {
     hydrated: true,
     isBusy: false,
     available: null,
+    manualUpdateOnly: false,
     currentVersion: "0.21.7",
     checking: false,
     checkError: null,
@@ -107,6 +108,19 @@ beforeEach(() => {
 })
 
 describe("StatusBarUpdate — trigger", () => {
+  it.each(["idle", "ready_to_restart", "error"] as const)(
+    "hides private builds with an offer and a %s lifecycle snapshot",
+    (status) => {
+      const { container } = renderWith({
+        manualUpdateOnly: true,
+        available: RELEASE,
+        state: { seq: 2, status, version: RELEASE.version, error: "failed" },
+      })
+
+      expect(container).toBeEmptyDOMElement()
+    }
+  )
+
   it("renders nothing when idle with no release on offer", () => {
     const { container } = renderWith({})
     expect(container).toBeEmptyDOMElement()

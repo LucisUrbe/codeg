@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::app_error::AppCommandError;
 use crate::app_state::AppState;
+use crate::update::{runtime, version, MANUAL_ONLY_DESKTOP};
 use crate::web::auth::{AuthKind, SHARED_TOKEN_REQUIRED_DETAIL};
 use crate::web::ws::{direct_clients, DirectClients};
 use crate::web::{
@@ -175,6 +176,8 @@ pub struct AppUpdateInfo {
 pub struct AppUpdateCheckResult {
     pub current_version: String,
     pub update: Option<AppUpdateInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub manual_update_only: Option<bool>,
     /// Whether *this* process can apply the update in place. True for the
     /// standalone server build on a supported platform; false on desktop
     /// (which updates via Tauri's own updater) and on unknown platforms.
@@ -241,31 +244,37 @@ fn server_self_update_blocker() -> Option<AppCommandError> {
 }
 
 pub async fn check_app_update() -> Result<Json<AppUpdateCheckResult>, AppCommandError> {
-    use crate::update::{runtime, version};
+    check_app_update_with_manifest(async { version::fetch_latest_manifest().await })
+        .await
+        .map(Json)
+}
 
+async fn check_app_update_with_manifest(
+    manifest: impl std::future::Future<Output = Result<version::LatestManifest, AppCommandError>>,
+) -> Result<AppUpdateCheckResult, AppCommandError> {
     let current_version = env!("CARGO_PKG_VERSION").to_string();
-    let manifest = version::fetch_latest_manifest().await?;
-
-    let update = if version::is_newer(&manifest.version, &current_version) {
-        Some(AppUpdateInfo {
+    let update = if MANUAL_ONLY_DESKTOP {
+        None
+    } else {
+        let manifest = manifest.await?;
+        version::is_newer(&manifest.version, &current_version).then(|| AppUpdateInfo {
             version: version::trim_v_prefix(&manifest.version).to_string(),
             body: manifest.notes.unwrap_or_default(),
             date: manifest.pub_date,
         })
-    } else {
-        None
     };
 
-    Ok(Json(AppUpdateCheckResult {
+    Ok(AppUpdateCheckResult {
         current_version,
         update,
+        manual_update_only: MANUAL_ONLY_DESKTOP.then_some(true),
         self_update_supported: server_self_update_supported(),
         capability: runtime::capability(),
         runtime: runtime::runtime_label().to_string(),
         restart_delay_ms: runtime::restart_delay_ms(),
         rollback_available: server_rollback_available(),
         live_progress: true,
-    }))
+    })
 }
 
 #[derive(Serialize)]
@@ -275,6 +284,8 @@ pub struct ServerUpdateStatus {
     /// settings page can show the current version even when the release source
     /// is unreachable.
     pub current_version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub manual_update_only: Option<bool>,
     /// Whether this process can apply an in-place update (server build on a
     /// supported platform). Local — no network.
     pub self_update_supported: bool,
@@ -308,9 +319,9 @@ pub struct ServerUpdateStatus {
 /// local operation — gating it behind the network-dependent update check would
 /// hide it exactly when recovery is most needed.
 pub async fn app_update_status() -> Json<ServerUpdateStatus> {
-    use crate::update::runtime;
     Json(ServerUpdateStatus {
         current_version: env!("CARGO_PKG_VERSION").to_string(),
+        manual_update_only: MANUAL_ONLY_DESKTOP.then_some(true),
         self_update_supported: server_self_update_supported(),
         capability: runtime::capability(),
         runtime: runtime::runtime_label().to_string(),
@@ -324,6 +335,52 @@ pub async fn app_update_status() -> Json<ServerUpdateStatus> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(feature = "tauri-runtime", target_os = "macos"))]
+    #[tokio::test]
+    async fn private_update_check_skips_the_manifest() {
+        let result = check_app_update_with_manifest(async { panic!("manifest fetched") })
+            .await
+            .unwrap();
+        let wire = serde_json::to_value(result).unwrap();
+        assert_eq!(wire["currentVersion"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(wire["manualUpdateOnly"], true);
+        assert_eq!(wire["update"], serde_json::Value::Null);
+        assert_eq!(wire["selfUpdateSupported"], false);
+        assert_eq!(wire["rollbackAvailable"], false);
+    }
+
+    #[cfg(not(all(feature = "tauri-runtime", target_os = "macos")))]
+    #[tokio::test]
+    async fn update_check_reports_the_release_without_a_manual_policy() {
+        let result = check_app_update_with_manifest(async {
+            Ok(version::LatestManifest {
+                version: "v99.0.0".to_string(),
+                notes: Some("Release notes".to_string()),
+                pub_date: None,
+            })
+        })
+        .await
+        .unwrap();
+        let wire = serde_json::to_value(result).unwrap();
+        assert_eq!(wire["currentVersion"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(wire["update"]["version"], "99.0.0");
+        assert!(wire.get("manualUpdateOnly").is_none());
+    }
+
+    #[tokio::test]
+    async fn update_status_advertises_manual_policy_only_for_private_desktop() {
+        let Json(status) = app_update_status().await;
+        let wire = serde_json::to_value(status).unwrap();
+        assert_eq!(wire["currentVersion"], env!("CARGO_PKG_VERSION"));
+        if MANUAL_ONLY_DESKTOP {
+            assert_eq!(wire["manualUpdateOnly"], true);
+            assert_eq!(wire["selfUpdateSupported"], false);
+            assert_eq!(wire["rollbackAvailable"], false);
+        } else {
+            assert!(wire.get("manualUpdateOnly").is_none());
+        }
+    }
 
     #[test]
     fn status_carries_the_blocker_in_the_shape_the_ui_reads() {
@@ -342,6 +399,7 @@ mod tests {
         );
         let status = ServerUpdateStatus {
             current_version: "0.32.0".to_string(),
+            manual_update_only: None,
             self_update_supported: true,
             capability: crate::update::runtime::UpdateCapability::Supervised,
             runtime: "standalone".to_string(),

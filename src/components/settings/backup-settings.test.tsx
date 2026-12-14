@@ -2,16 +2,18 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { NextIntlClientProvider } from "next-intl"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+let localMac = false
+const call = vi.fn()
 vi.mock("@/lib/transport", () => ({
-  getTransport: () => ({ call: vi.fn(), subscribe: vi.fn() }),
-  isDesktop: () => false,
+  getTransport: () => ({ call, subscribe: vi.fn() }),
+  isDesktop: () => localMac,
   isRemoteDesktopMode: () => false,
   getActiveRemoteConnectionId: () => null,
 }))
 
 vi.mock("@/lib/platform", () => ({
-  isDesktop: () => false,
-  isLocalDesktop: () => false,
+  isDesktop: () => localMac,
+  isLocalDesktop: () => localMac,
   openUrl: vi.fn(),
 }))
 
@@ -45,10 +47,16 @@ vi.mock("@/lib/api", () => ({
 
 const restartApp = vi.fn()
 const waitForServerHealthy = vi.fn(async () => true)
-vi.mock("@/lib/updater", () => ({
-  relaunchApp: vi.fn(),
+vi.mock("@/lib/updater", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/updater")>()),
   restartApp: () => restartApp(),
   waitForServerHealthy: () => waitForServerHealthy(),
+}))
+vi.mock("@/hooks/use-platform", () => ({ detectPlatform: () => "macos" }))
+const relaunch = vi.fn(async () => {})
+vi.mock("@tauri-apps/plugin-process", () => ({ relaunch }))
+vi.mock("@tauri-apps/plugin-dialog", () => ({
+  open: async () => "/tmp/backup.codegbak",
 }))
 
 // The panels under test only exist inside the data & sync card, so that card
@@ -75,11 +83,14 @@ import {
   discardPendingRestore,
   exportBackupWeb,
   listSafetySnapshots,
+  prepareBackupSourceDesktop,
   prepareBackupSourceWeb,
   rollbackToSnapshot,
   scanExternalConflicts,
+  stageRestoreDesktop,
   stageRestoreWeb,
 } from "@/lib/api"
+import { isManualUpdateDesktop } from "@/lib/updater"
 
 const t = enMessages.BackupSettings
 
@@ -140,6 +151,7 @@ async function openRestoreTab() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  localMac = false
   progressHandler = null
   restartApp.mockResolvedValue(undefined)
   waitForServerHealthy.mockResolvedValue(true)
@@ -239,6 +251,47 @@ describe("BackupSettings — export", () => {
 })
 
 describe("BackupSettings — restore", () => {
+  it("relaunches the private macOS app through the process plugin after restore confirmation", async () => {
+    localMac = true
+    const backupManifest = manifest({ runtime: "desktop" })
+    vi.mocked(prepareBackupSourceDesktop).mockResolvedValue({
+      sourceId: "s1",
+      preview: {
+        encrypted: false,
+        needsPassphrase: false,
+        manifest: backupManifest,
+        compatible: true,
+      },
+    } as never)
+    vi.mocked(stageRestoreDesktop).mockResolvedValue({
+      stagingDir: "/data/.codeg-restore-staging/op1",
+      manifest: backupManifest,
+      skippedConflicts: [],
+    } as never)
+
+    expect(isManualUpdateDesktop()).toBe(true)
+    renderSettings()
+    await openRestoreTab()
+    fireEvent.click(screen.getByRole("button", { name: t.restore.selectFile }))
+    await screen.findByText(t.restore.preview.title)
+    fireEvent.click(screen.getByRole("button", { name: t.restore.button }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: t.restore.confirmAction })
+    )
+
+    const restart = await screen.findByRole("button", {
+      name: t.restore.result.restartNow,
+    })
+    expect(stageRestoreDesktop).toHaveBeenCalledWith(
+      expect.objectContaining({ sourceId: "s1" })
+    )
+    expect(relaunch).not.toHaveBeenCalled()
+    fireEvent.click(restart)
+    await waitFor(() => expect(relaunch).toHaveBeenCalledOnce())
+    expect(restartApp).not.toHaveBeenCalled()
+    expect(call).not.toHaveBeenCalled()
+  })
+
   it("keeps the restore button disabled for an incompatible archive", async () => {
     renderSettings()
     await openRestoreTab()

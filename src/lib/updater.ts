@@ -1,3 +1,4 @@
+import { detectPlatform } from "@/hooks/use-platform"
 import { extractAppCommandError, toErrorMessage } from "./app-error"
 import { getTransport, isDesktop, isRemoteDesktopMode } from "./transport"
 import type { AppCommandError } from "./types"
@@ -9,6 +10,10 @@ import type { AppCommandError } from "./types"
 // their own local app instead of the server they are managing.
 export function usesTauriUpdater(): boolean {
   return isDesktop() && !isRemoteDesktopMode()
+}
+
+export function isManualUpdateDesktop(): boolean {
+  return usesTauriUpdater() && detectPlatform() === "macos"
 }
 
 // All updater imports are dynamic to avoid crashing in non-Tauri browsers.
@@ -31,6 +36,7 @@ export interface AppUpdateCheckResult {
   currentVersion: string
   /** The newer release, or null when already up to date. */
   update: AppUpdateInfo | null
+  manualUpdateOnly?: boolean
   // Server-mode only (absent in desktop). Whether THIS server process can
   // apply the update in place, how it would restart, the deployment kind,
   // the restart delay to drive the frontend countdown, and whether a
@@ -53,6 +59,7 @@ export interface AppUpdateCheckResult {
 // handler.
 export interface ServerUpdateStatus {
   currentVersion: string
+  manualUpdateOnly?: boolean
   selfUpdateSupported: boolean
   capability: ServerUpdateCapability
   runtime: string
@@ -129,6 +136,11 @@ export function subscribeAppUpdateState(
  * download runs detached in the backend, so it is not bound to this call's
  * lifetime. */
 export function startAppUpdate(): Promise<AppUpdateState> {
+  if (isManualUpdateDesktop()) {
+    return Promise.reject(
+      new Error("Private macOS builds are updated manually")
+    )
+  }
   return getTransport().call<AppUpdateState>("perform_app_update")
 }
 
@@ -322,6 +334,10 @@ const MANIFEST_TIMEOUT_MS = 15_000
  * Server/remote hits `check_app_update`, which already answers in this shape.
  */
 export async function checkAppUpdateInfo(): Promise<AppUpdateCheckResult> {
+  if (isManualUpdateDesktop()) {
+    const currentVersion = await getCurrentAppVersion()
+    return { currentVersion, update: null, manualUpdateOnly: true }
+  }
   if (!usesTauriUpdater()) {
     return getTransport().call<AppUpdateCheckResult>("check_app_update")
   }

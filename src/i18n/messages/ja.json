@@ -298,6 +298,8 @@
     "updateTitle": "アプリ更新",
     "versionTitle": "ソフトウェアアップデート",
     "updateDescription": "設定されたリリースソースで新しいバージョンを確認し、利用可能なら直接インストールします。",
+    "privateBuildTitle": "プライベートビルド",
+    "privateBuildManualUpdate": "更新するには、新しいプライベート版をビルドし、現在のアプリを手動で置き換えてください。",
     "currentVersion": "現在のバージョン",
     "upgradableVersion": "最新バージョン",
     "none": "なし",

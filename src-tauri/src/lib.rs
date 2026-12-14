@@ -681,7 +681,7 @@ mod tauri_app {
             crate::deep_link::handle_argv(app, &argv);
         }));
 
-        builder
+        let builder = builder
             // Persist every window flag EXCEPT decorations. Decorations are a
             // per-platform decision made by `apply_platform_window_style`
             // (undecorated on Windows/Linux so the app draws its own chrome),
@@ -719,8 +719,13 @@ mod tauri_app {
             )
             .plugin(tauri_plugin_deep_link::init())
             .plugin(tauri_plugin_opener::init())
-            .plugin(tauri_plugin_dialog::init())
-            .plugin(tauri_plugin_updater::Builder::new().build())
+            .plugin(tauri_plugin_dialog::init());
+        let builder = if !crate::update::MANUAL_ONLY_DESKTOP {
+            builder.plugin(tauri_plugin_updater::Builder::new().build())
+        } else {
+            builder
+        };
+        builder
             .plugin(tauri_plugin_process::init())
             .plugin(tauri_plugin_notification::init())
             // Computer use's stop shortcut. Registered from Rust alone; no

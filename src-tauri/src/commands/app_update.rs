@@ -13,10 +13,9 @@
 //! right place per runtime), but drive the platform updater instead of the
 //! in-place tarball swap.
 //!
-//! Every platform downloads first and switches over only when the user asks
-//! for the restart. macOS and Linux put the new version in place at the end of
-//! the download. Windows keeps the downloaded installer until the restart and
-//! runs it then, because running it is what ends the app.
+//! Linux puts the new version in place at the end of the download. Windows
+//! keeps the downloaded installer until the restart and runs it then, because
+//! running it is what ends the app. Private macOS builds update manually.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -41,15 +40,15 @@ pub async fn perform_app_update(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppUpdateStateHandle>,
 ) -> Result<AppUpdateState, AppCommandError> {
-    let handle = state.inner().clone();
     let emitter = EventEmitter::from_app(&app);
 
-    let (started, snap) = update_state::try_begin(&handle, &emitter);
+    let (started, snap) = try_begin_app_update(state.inner(), &emitter)?;
     if !started {
         // A download is already in flight (or staged) — attach to it.
         return Ok(snap);
     }
 
+    let handle = state.inner().clone();
     tauri::async_runtime::spawn(async move {
         if let Err(message) = run_download(app, handle.clone(), emitter.clone()).await {
             update_state::set_error(&handle, &emitter, message);
@@ -57,6 +56,18 @@ pub async fn perform_app_update(
     });
 
     Ok(snap)
+}
+
+fn try_begin_app_update(
+    handle: &AppUpdateStateHandle,
+    emitter: &EventEmitter,
+) -> Result<(bool, AppUpdateState), AppCommandError> {
+    if crate::update::MANUAL_ONLY_DESKTOP {
+        return Err(AppCommandError::invalid_input(
+            "Private macOS builds are updated manually",
+        ));
+    }
+    Ok(update_state::try_begin(handle, emitter))
 }
 
 /// Bound on the pre-download manifest re-check. `tauri-plugin-updater` applies
@@ -276,4 +287,39 @@ async fn install_and_quit(
     tracing::error!("[update] the update could not be installed: {message}");
     update_state::set_error(&handle, &emitter, message.clone());
     Err(AppCommandError::task_execution_failed(message))
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+    use crate::app_error::AppErrorCode;
+    use crate::update::state::AppUpdateLifecycle;
+    use crate::web::event_bridge::WebEventBroadcaster;
+    use codeg_core::acp::internal_bus::{EventBusMetrics, InternalEventBus};
+
+    #[test]
+    fn private_app_update_rejection_keeps_lifecycle_idle_and_silent() {
+        let handle = update_state::new_handle();
+        let initial = update_state::snapshot(&handle);
+        let broadcaster = Arc::new(WebEventBroadcaster::new());
+        let mut events = broadcaster.subscribe();
+        let bus = Arc::new(InternalEventBus::new(Arc::new(EventBusMetrics::default())));
+        let emitter = EventEmitter::web_only(broadcaster, bus);
+
+        for _ in 0..2 {
+            let result = try_begin_app_update(&handle, &emitter);
+            let err = result.unwrap_err();
+            assert!(matches!(err.code, AppErrorCode::InvalidInput));
+            assert_eq!(err.message, "Private macOS builds are updated manually");
+        }
+
+        let snap = update_state::snapshot(&handle);
+        assert_eq!(snap.seq, initial.seq);
+        assert_eq!(snap.status, AppUpdateLifecycle::Idle);
+        assert!(snap.error.is_none());
+        assert!(matches!(
+            events.try_recv(),
+            Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+        ));
+    }
 }
