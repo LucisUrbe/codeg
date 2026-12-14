@@ -66,10 +66,6 @@ const LEGACY_SLOTS: &[&str] = &["is32", "s8mk", "il32", "l8mk"];
 /// old-macOS compatibility.
 const ICONUTIL_ONLY_SLOTS: &[&str] = &["ic04", "ic05"];
 
-fn icns_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("icons/icon.icns")
-}
-
 /// Walk the ICNS container: an 8-byte header, then `type` + `length` records
 /// where `length` counts its own 8-byte header.
 fn parse_chunks(data: &[u8]) -> Vec<(String, &[u8])> {
@@ -144,47 +140,50 @@ fn decode(kind: &str, payload: &[u8]) -> image::RgbaImage {
         .to_rgba8()
 }
 
-#[test]
-fn every_png_slot_keeps_the_macos_safe_area_inset() {
-    let data = std::fs::read(icns_path()).expect("read icons/icon.icns");
+fn icns_path_for(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("icons")
+        .join(name)
+}
+
+fn assert_png_slots_keep_inset(name: &str) {
+    let data = std::fs::read(icns_path_for(name)).unwrap_or_else(|e| panic!("read {name}: {e}"));
     let chunks = parse_chunks(&data);
 
     for (kind, expected_canvas) in PNG_SLOTS {
         let payload = chunks
             .iter()
-            .find(|(name, _)| name == kind)
+            .find(|(slot, _)| slot == kind)
             .map(|(_, payload)| *payload)
-            .unwrap_or_else(|| panic!("icon.icns is missing the {kind} slot"));
+            .unwrap_or_else(|| panic!("{name} is missing the {kind} slot"));
 
         let image = decode(kind, payload);
         let (w, h) = image.dimensions();
         assert_eq!(
             (w, h),
             (*expected_canvas, *expected_canvas),
-            "{kind} should carry a {expected_canvas}px canvas"
+            "{name} {kind} should carry a {expected_canvas}px canvas"
         );
 
         let body = measure(&image);
         let ratio = body.width / f64::from(w);
         assert!(
             (MIN_RATIO..=MAX_RATIO).contains(&ratio),
-            "{kind}: body is {:.1}px of a {w}px canvas (ratio {ratio:.3}), outside \
-             {MIN_RATIO}..={MAX_RATIO}. A ratio near 1.0 means the icon was \
-             regenerated full-bleed — re-run src-tauri/icons/macos-icon.gen.py.",
+            "{name} {kind}: body is {:.1}px of a {w}px canvas (ratio {ratio:.3}), outside \
+             {MIN_RATIO}..={MAX_RATIO}.",
             body.width
         );
     }
 }
 
-#[test]
-fn master_slot_matches_apples_824_of_1024_grid() {
-    let data = std::fs::read(icns_path()).expect("read icons/icon.icns");
+fn assert_master_slot_matches_grid(name: &str) {
+    let data = std::fs::read(icns_path_for(name)).unwrap_or_else(|e| panic!("read {name}: {e}"));
     let chunks = parse_chunks(&data);
     let payload = chunks
         .iter()
-        .find(|(name, _)| name == "ic10")
+        .find(|(slot, _)| slot == "ic10")
         .map(|(_, payload)| *payload)
-        .expect("icon.icns is missing the 1024px ic10 slot");
+        .unwrap_or_else(|| panic!("{name} is missing the 1024px ic10 slot"));
 
     let image = decode("ic10", payload);
     assert_eq!(image.dimensions(), (MASTER_CANVAS, MASTER_CANVAS));
@@ -193,7 +192,7 @@ fn master_slot_matches_apples_824_of_1024_grid() {
     for (axis, measured) in [("width", body.width), ("height", body.height)] {
         assert!(
             (measured - MASTER_BODY).abs() <= MASTER_SLACK,
-            "1024 master {axis} is {measured:.1}px, expected {MASTER_BODY} \
+            "{name} 1024 master {axis} is {measured:.1}px, expected {MASTER_BODY} \
              (+/-{MASTER_SLACK})"
         );
     }
@@ -206,33 +205,53 @@ fn master_slot_matches_apples_824_of_1024_grid() {
         let delta = f64::from(measured.abs_diff(MASTER_INSET));
         assert!(
             delta <= MASTER_SLACK,
-            "1024 master {edge} inset is {measured}px, expected {MASTER_INSET} \
+            "{name} 1024 master {edge} inset is {measured}px, expected {MASTER_INSET} \
              (+/-{MASTER_SLACK})"
         );
     }
 }
 
-#[test]
-fn icns_keeps_the_legacy_masks_the_declared_macos_floor_needs() {
-    let data = std::fs::read(icns_path()).expect("read icons/icon.icns");
+fn assert_legacy_masks_kept(name: &str) {
+    let data = std::fs::read(icns_path_for(name)).unwrap_or_else(|e| panic!("read {name}: {e}"));
     let present: BTreeSet<String> = parse_chunks(&data)
         .into_iter()
         .map(|(kind, _)| kind)
         .collect();
 
     for kind in LEGACY_SLOTS {
-        assert!(
-            present.contains(*kind),
-            "icon.icns lost the {kind} chunk. `iconutil` drops these; \
-             src-tauri/icons/macos-icon.gen.py uses `tauri icon`, which keeps them."
-        );
+        assert!(present.contains(*kind), "{name} lost the {kind} chunk");
     }
     for kind in ICONUTIL_ONLY_SLOTS {
-        assert!(
-            !present.contains(*kind),
-            "icon.icns gained {kind}, which only `iconutil` emits — and it writes \
-             raw ARGB while dropping the legacy masks that macOS 10.13 needs. \
-             Rebuild with src-tauri/icons/macos-icon.gen.py."
-        );
+        assert!(!present.contains(*kind), "{name} gained {kind}");
     }
+}
+
+#[test]
+fn every_png_slot_keeps_the_macos_safe_area_inset() {
+    assert_png_slots_keep_inset("icon.icns");
+}
+
+#[test]
+fn master_slot_matches_apples_824_of_1024_grid() {
+    assert_master_slot_matches_grid("icon.icns");
+}
+
+#[test]
+fn icns_keeps_the_legacy_masks_the_declared_macos_floor_needs() {
+    assert_legacy_masks_kept("icon.icns");
+}
+
+#[test]
+fn polish_macos_png_slots_keep_safe_area_inset() {
+    assert_png_slots_keep_inset("polish-macos.icns");
+}
+
+#[test]
+fn polish_macos_master_slot_matches_apples_824_of_1024_grid() {
+    assert_master_slot_matches_grid("polish-macos.icns");
+}
+
+#[test]
+fn polish_macos_icns_keeps_legacy_masks() {
+    assert_legacy_masks_kept("polish-macos.icns");
 }
