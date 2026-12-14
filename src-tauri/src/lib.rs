@@ -1029,6 +1029,10 @@ mod tauri_app {
                 )
                 .map(|settings| settings.language)
                 .unwrap_or_default();
+                #[cfg(target_os = "macos")]
+                if let Err(err) = crate::app_menu::apply_locale(app.handle(), tray_locale) {
+                    tracing::warn!("[menu] Failed to localize application menu: {err}");
+                }
                 if let Err(err) = windows::install_tray_icon(app.handle(), tray_locale) {
                     tracing::error!("[Tray] failed to install tray icon: {err}");
                 }

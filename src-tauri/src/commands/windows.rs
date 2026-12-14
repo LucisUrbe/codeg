@@ -925,22 +925,42 @@ pub async fn open_commit_window(
 
 #[cfg(feature = "tauri-runtime")]
 #[cfg_attr(feature = "tauri-runtime", tauri::command)]
-#[allow(clippy::too_many_arguments)]
 pub async fn open_settings_window(
     app: AppHandle,
     window: tauri::WebviewWindow,
-    db: tauri::State<'_, AppDatabase>,
     section: Option<String>,
     agent_type: Option<String>,
     locale: Option<crate::models::system::AppLocale>,
     remote_connection_id: Option<i32>,
-    state: tauri::State<'_, SettingsWindowState>,
 ) -> Result<(), AppCommandError> {
-    let settings_label = match remote_connection_id {
+    open_settings_window_for(
+        app,
+        window.label().to_string(),
+        locale,
+        remote_connection_id,
+        section,
+        agent_type,
+    )
+    .await
+}
+
+fn settings_window_label(remote_connection_id: Option<i32>) -> String {
+    match remote_connection_id {
         Some(remote_id) => format!("remote-settings-{remote_id}"),
         None => "settings".to_string(),
-    };
-    let owner_label = window.label().to_string();
+    }
+}
+
+pub(crate) async fn open_settings_window_for(
+    app: AppHandle,
+    owner_label: String,
+    locale: Option<crate::models::system::AppLocale>,
+    remote_connection_id: Option<i32>,
+    section: Option<String>,
+    agent_type: Option<String>,
+) -> Result<(), AppCommandError> {
+    let settings_label = settings_window_label(remote_connection_id);
+    let state = app.state::<SettingsWindowState>();
     if let Some(existing) = app.get_webview_window(&settings_label) {
         post_window_setup(&existing);
         if section.is_some() || agent_type.is_some() || remote_connection_id.is_some() {
@@ -977,6 +997,7 @@ pub async fn open_settings_window(
         return Ok(());
     }
 
+    let db = app.state::<AppDatabase>();
     let titles = resolve_window_titles(&db.conn, locale).await;
     let (target_route, remote_window_id) = route_with_new_remote_window(
         resolve_settings_target(section.as_deref(), agent_type.as_deref()),
@@ -3487,7 +3508,7 @@ mod tray_sink {
     }
 }
 
-/// Push the current effective UI locale to the system tray. Called by
+/// Push the current effective UI locale to the native menus. Called by
 /// the i18n provider whenever the resolved app locale changes — covers
 /// both manual selection and OS-driven changes in system mode. Not `async`:
 /// a blocking command runs on the main thread, where the tray must be
@@ -3496,15 +3517,103 @@ mod tray_sink {
 #[cfg_attr(feature = "tauri-runtime", tauri::command)]
 pub fn set_tray_locale(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     locale: crate::models::system::AppLocale,
 ) -> Result<(), AppCommandError> {
-    refresh_tray_menu(&app, locale)
-        .map_err(|e| AppCommandError::window("Failed to refresh tray menu", e.to_string()))
+    let refresh_tray = || refresh_tray_menu(&app, locale);
+    #[cfg(target_os = "macos")]
+    let result = refresh_native_menu_locale(window.label(), refresh_tray, || {
+        crate::app_menu::apply_locale(&app, locale)
+    });
+    #[cfg(not(target_os = "macos"))]
+    let result = {
+        let _ = window;
+        refresh_tray()
+    };
+    result.map_err(|err| {
+        tracing::warn!("[Tray] Failed to refresh tray menu: {err}");
+        AppCommandError::window("Failed to refresh tray menu", err.to_string())
+    })
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn refresh_native_menu_locale(
+    window_label: &str,
+    refresh_tray: impl FnOnce() -> tauri::Result<()>,
+    apply_app_menu: impl FnOnce() -> tauri::Result<()>,
+) -> tauri::Result<()> {
+    let tray_result = refresh_tray();
+    if matches!(window_label, "main" | "settings") {
+        if let Err(err) = apply_app_menu() {
+            tracing::warn!("[menu] Failed to localize application menu: {err}");
+        }
+    }
+    tray_result
 }
 
 #[cfg(test)]
 mod owner_window_tests {
-    use super::{AuxWindowState, SettingsWindowState};
+    use super::{
+        resolve_settings_target, route_with_new_remote_window, settings_window_label,
+        AuxWindowState, SettingsWindowState,
+    };
+
+    #[test]
+    fn settings_helper_keeps_remote_labels_routes_and_owners_distinct() {
+        let state = SettingsWindowState::new();
+        let local_label = settings_window_label(None);
+        let remote_label = settings_window_label(Some(3));
+        assert_eq!(local_label, "settings");
+        assert_eq!(remote_label, "remote-settings-3");
+        let target = resolve_settings_target(None, None);
+        assert_eq!(target, "settings/appearance");
+        let (route, instance) = route_with_new_remote_window(target, Some(3));
+        assert_eq!(
+            route,
+            format!(
+                "settings/appearance?remoteConnectionId=3&remoteWindowId={}",
+                instance.expect("remote Settings gets its own instance")
+            )
+        );
+        state.set_owner(local_label.clone(), "main".to_string());
+        state.set_owner(remote_label.clone(), "remote-workspace-3".to_string());
+        assert_eq!(
+            state.take_owner(&remote_label).as_deref(),
+            Some("remote-workspace-3")
+        );
+        assert_eq!(state.take_owner(&remote_label), None);
+        assert_eq!(state.take_owner(&local_label).as_deref(), Some("main"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_local_main_and_settings_can_refresh_the_app_menu() {
+        for (label, allowed) in [
+            ("main", true),
+            ("settings", true),
+            ("remote-workspace-3", false),
+            ("remote-settings-3", false),
+            ("commit-1", false),
+            ("pet", false),
+        ] {
+            let mut refreshed_tray = false;
+            let mut applied_app_menu = false;
+            super::refresh_native_menu_locale(
+                label,
+                || {
+                    refreshed_tray = true;
+                    Ok(())
+                },
+                || {
+                    applied_app_menu = true;
+                    Err(tauri::Error::FailedToReceiveMessage)
+                },
+            )
+            .unwrap();
+            assert!(refreshed_tray, "{label}");
+            assert_eq!(applied_app_menu, allowed, "{label}");
+        }
+    }
 
     // `lib.rs` runs the restore on both `CloseRequested` and `Destroyed`, so the
     // owner has to be handed back exactly once. That mattered less while the
