@@ -196,6 +196,8 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false)
 
   // ─── Availability ───────────────────────────────────────────────────────
+  // Wait for HTTP host policy before exposing offers restored from storage.
+  const [localStatusChecked, setLocalStatusChecked] = useState(usesTauriUpdater)
   const [manualUpdateHost, setManualUpdateHost] = useState(false)
   const manualUpdateHostRef = useRef(false)
   const manualUpdateOnly = isManualUpdateDesktop() || manualUpdateHost
@@ -529,6 +531,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
   const startRefresh = useCallback((): Promise<void> => {
     const p = runRefresh().finally(() => {
       if (inFlightRefreshRef.current === p) inFlightRefreshRef.current = null
+      if (mountedRef.current) setLocalStatusChecked(true)
     })
     inFlightRefreshRef.current = p
     return p
@@ -959,6 +962,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
   // knows would fail), so anything else falls back to a "view release" link.
   const canInstallInPlace =
     !manualUpdateOnly &&
+    localStatusChecked &&
     (usesTauriUpdater() ||
       (selfUpdateSupported && liveProgress && !selfUpdateBlocker))
 
@@ -971,7 +975,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       isRestarting,
       hydrated,
       isBusy,
-      available: manualUpdateOnly ? null : available,
+      available: manualUpdateOnly || !localStatusChecked ? null : available,
       manualUpdateOnly,
       currentVersion,
       checking: !manualUpdateOnly && checking,
@@ -1000,6 +1004,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       hydrated,
       isBusy,
       available,
+      localStatusChecked,
       manualUpdateOnly,
       currentVersion,
       checking,
