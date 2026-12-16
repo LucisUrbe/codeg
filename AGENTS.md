@@ -153,6 +153,89 @@ INSTA_UPDATE=auto cargo test --features test-utils                     # 根包�
 - TypeScript：strict 模式，启用 `noUnusedLocals` 和 `noUnusedParameters`
 - Rust：2021 edition，使用 `thiserror` 定义错误类型
 
+## 私有分支（codeg-native-polish）升级与构建精简规范
+
+本仓库是 Codeg 的 macOS 私人精修分支（主开发分支为 `polish`，完整策略见本地文档 `docs/personal/implementation.md`，已由 `.git/info/exclude` 忽略不提交）。涉及上游版本升级、补丁验证或 macOS 打包时，优先遵循下列精简流程，避免机械重跑上游完整 CI（耗时 ~30 分钟且产出 20+ GB 中间文件）。
+
+### 1. 上游升级流程
+
+- 保持线性小提交，未经所有者确认不得 `git push` 或修改远程。
+- 先基于新稳定 tag 创建临时分支 cherry-pick，核对 `range-diff` 后再切换 `polish` 并保留旧快照分支：
+  ```bash
+  git fetch upstream --tags
+  git switch -c upgrade/<NEW_TAG> <NEW_TAG>
+  git cherry-pick <OLD_TAG>..polish
+  git range-diff <OLD_TAG>..polish <NEW_TAG>..HEAD
+  git diff --check <NEW_TAG>..HEAD
+  # 扫描上游是否新增 Webview 窗口或改动相关配置
+  git diff <OLD_TAG>..<NEW_TAG> -S 'Webview' --stat
+  git diff <OLD_TAG>..<NEW_TAG> -- 'src-tauri/tauri*.conf.json' 'src-tauri/src/update/' 'src-tauri/src/app_menu.rs' 'src-tauri/src/commands/windows.rs'
+  ```
+- 若上游已实现某项补丁，直接移除对应私人提交；验收确认后按以下方式更新 `polish`：
+  ```bash
+  git branch backup/polish-<OLD_TAG> polish
+  git branch -f polish upgrade/<NEW_TAG>
+  git switch polish
+  git branch -d upgrade/<NEW_TAG>
+  ```
+
+### 2. 分级精简验证（常规无冲突升级用；有实质冲突或改公共底层模块时再跑全量）
+
+- **前端定向检查（~15 秒）**：本机 Node 25+/26 需带 `NODE_OPTIONS="--no-experimental-webstorage"` 避免遮蔽 jsdom 的 `localStorage`。只 lint 补丁涉及的 TS/TSX 文件，只跑定制相关的 7 个测试文件，并用 `tsc --noEmit` 做类型检查（`pnpm build` 留给最终 `tauri build` 触发）：
+  ```bash
+  pnpm exec eslint \
+    src/app/layout.tsx \
+    src/components/desktop-context-menu-init.tsx \
+    src/components/desktop-context-menu-init.test.tsx \
+    src/components/files/pdf-viewer.tsx \
+    src/components/i18n-provider.tsx \
+    src/components/i18n-provider.test.tsx \
+    src/components/layout/status-bar-update.tsx \
+    src/components/layout/status-bar-update.test.tsx \
+    src/components/providers/update-provider.tsx \
+    src/components/providers/update-provider.test.tsx \
+    src/components/settings/backup-settings.test.tsx \
+    src/components/settings/system-network-settings.tsx \
+    src/components/settings/system-network-settings.test.tsx \
+    src/lib/updater.ts \
+    src/lib/updater.test.ts
+
+  NODE_OPTIONS="--no-experimental-webstorage" pnpm vitest run \
+    src/components/desktop-context-menu-init.test.tsx \
+    src/components/i18n-provider.test.tsx \
+    src/components/layout/status-bar-update.test.tsx \
+    src/components/providers/update-provider.test.tsx \
+    src/components/settings/backup-settings.test.tsx \
+    src/components/settings/system-network-settings.test.tsx \
+    src/lib/updater.test.ts
+
+  pnpm exec tsc --noEmit
+  ```
+- **Rust 按改动包定向检查（~1–3 分钟，关闭调试符号降体积 60%–75%）**：补丁仅触及 `codeg` 与 `codeg-acp`，跳过 `codeg-core`、`codeg-work`、`codeg-harness`、`codeg-personal-agent` 等无关大包；全程传 `CARGO_PROFILE_DEV_DEBUG=0`（不修改 `Cargo.toml`）：
+  ```bash
+  cd src-tauri
+  CARGO_PROFILE_DEV_DEBUG=0 cargo clippy -p codeg -p codeg-acp --all-targets -- -D warnings
+  CARGO_PROFILE_DEV_DEBUG=0 cargo test -p codeg --lib -- app_menu update web_server commands::windows
+  CARGO_PROFILE_DEV_DEBUG=0 cargo test -p codeg --test macos_icon_geometry
+  CARGO_PROFILE_DEV_DEBUG=0 cargo check --no-default-features --features server-bin --bin codeg-server
+  CARGO_PROFILE_DEV_DEBUG=0 cargo test -p codeg --no-default-features --features server-bin --lib -- update web_server
+  ```
+- **及时清理 dev 中间产物**：验证完成后立即释放 `target/debug`：
+  ```bash
+  (cd src-tauri && cargo clean --profile dev)
+  ```
+
+### 3. 低体积构建 macOS `.app`
+
+- 正式构建前务必 `unset CODEG_SKIP_SIDECAR`，确保 sidecar（`codeg-mcp`、`codeg-cli`、`codeg-computer-helper.app`）与当前版本一致；Tauri 会自动合并 `src-tauri/tauri.macos.conf.json`。
+- 显式指定 `--target aarch64-apple-darwin` 以与 `prepare-sidecars.mjs` 复用同一 `target/aarch64-apple-darwin/release` 目录（避免生成两套编译产物），用 `--bundles app` 跳过 `.dmg`，并剥离符号表缩小产物：
+  ```bash
+  unset CODEG_SKIP_SIDECAR
+  CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_DEBUG=0 \
+    pnpm tauri build --target aarch64-apple-darwin --bundles app
+  ```
+- 产出路径：`src-tauri/target/aarch64-apple-darwin/release/bundle/macos/codeg.app`。构建完成后可删除 `src-tauri/target/aarch64-apple-darwin/release/` 下的 `build`、`deps`、`.fingerprint`、`incremental` 及独立二进制等中间文件（仅保留 `bundle/`），将构建占用压到仅 `.app` 自身大小。
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
