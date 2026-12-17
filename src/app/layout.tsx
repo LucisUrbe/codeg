@@ -19,6 +19,7 @@ import { SecureInputGuardInit } from "@/components/secure-input-guard-init"
 import { PrimarySelectionPasteInit } from "@/components/primary-selection-paste-init"
 import { DesktopContextMenuInit } from "@/components/desktop-context-menu-init"
 import { PersonalAgentNotifier } from "@/components/personal-agent-notifier"
+import { UtilityNotificationListener } from "@/components/utility-notification-listener"
 import { PresenceHeartbeat } from "@/components/presence-heartbeat"
 import { ServiceWorkerInit } from "@/components/service-worker-init"
 import { RelayShellBridge } from "@/lib/relay/use-relay-shell-bridge"
@@ -124,6 +125,7 @@ export default async function RootLayout({
               <DesktopContextMenuInit />
               <PresenceHeartbeat />
               <PersonalAgentNotifier />
+              <UtilityNotificationListener />
               <ServiceWorkerInit />
               <RelayShellBridge />
               <NativeShellBridge />

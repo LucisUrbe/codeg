@@ -6342,6 +6342,21 @@
       "label": "ToDo タスクを作成",
       "short": "作業タスクを作成・管理します。",
       "hint": "会話から ToDo ボードにカードを追加します。既定はオフ — アプリの状態を書き換えます。"
+    },
+    "web": {
+      "label": "ウェブを検索",
+      "short": "ウェブを検索してページを読み込みます。",
+      "hint": "エージェントが設定済みの検索プロバイダーでウェブを検索し、ページを取得して読めるようにします。既定はオフです。使用するプロバイダーは下のウェブ検索設定で構成できます。"
+    },
+    "notify": {
+      "label": "通知を送る",
+      "short": "確認が必要なときに通知を送ります。",
+      "hint": "エージェントがタイトルと本文付きのデスクトップ通知またはアプリ内通知を送れるようにします。既定はオフです。"
+    },
+    "memory": {
+      "label": "セッションをまたいで記憶",
+      "short": "永続的なメモを読み書きします。",
+      "hint": "エージェントが永続的なグローバルおよびプロジェクトのメモリファイルを一覧・読み取り・書き込み・削除・検索できるようにします。既定はオフです。"
     }
   },
   "DesktopNotificationSettings": {
@@ -15147,6 +15162,52 @@
         "usage": "入力欄に /codeg-extension-authoring と拡張機能にさせたいことを入力します。例: /codeg-extension-authoring 今日ブロックしたコマンドの数をステータスバーに表示して。Codex では $codeg-extension-authoring を使います。エージェントは codeg-cli extension validate で検証し、codeg-cli extension dev で読み込みます。後者には「コマンドラインアクセス」をオンにする必要があります。スキルは有効にした後に始めた会話で使えます。",
         "nameTaken": "あなたの codeg-extension-authoring という名前のスキルが邪魔をしています。内蔵のものを使うには、スキル › Codeg 管理 でその名前を変えてください。"
       }
+    },
+    "W1": {}
+  },
+  "WebSearchSettings": {
+    "title": "ウェブ検索",
+    "description": "エージェントがウェブ検索に使うプロバイダーと、上限に達したときの切り替え方法を設定します。",
+    "loadFailed": "読み込みに失敗しました: {detail}",
+    "saveFailed": "ウェブ検索設定の保存に失敗しました",
+    "saved": "ウェブ検索設定を保存しました",
+    "mode": {
+      "label": "検索モード",
+      "default": "既定",
+      "any": "任意のプロバイダー",
+      "off": "オフ",
+      "defaultDescription": "常に既定のプロバイダーを使用します。",
+      "anyDescription": "あるプロバイダーがレート制限に達すると、別のプロバイダーに切り替えます。",
+      "offDescription": "ウェブ検索をオフにします。エージェントはウェブを検索できません。"
+    },
+    "provider": {
+      "keyless": "キー不要",
+      "keySet": "API キー設定済み",
+      "defaultBadge": "既定",
+      "makeDefault": "既定にする",
+      "useAsDefault": "{name} を既定のプロバイダーにする",
+      "enable": "{name} を有効にする",
+      "configure": "{name} を設定",
+      "apiKeyLabel": "API キー",
+      "apiKeyPlaceholder": "より大きな割り当て用の任意の API キー — 空欄なら既存のキーを保持",
+      "clearKey": "キーを消去",
+      "save": "保存",
+      "test": "テスト",
+      "testing": "テスト中…",
+      "testOk": "テスト成功: {count} 件の結果",
+      "testFailed": "テストに失敗しました",
+      "saved": "プロバイダー設定を保存しました",
+      "saveFailed": "プロバイダー設定の保存に失敗しました"
+    },
+    "searxng": {
+      "title": "SearXNG（セルフホスト）",
+      "description": "自前の SearXNG インスタンスを検索プロバイダーとして使います。",
+      "baseUrlLabel": "ベース URL",
+      "baseUrlPlaceholder": "https://searx.example.com",
+      "enable": "SearXNG を有効にする",
+      "save": "保存",
+      "test": "テスト",
+      "testing": "テスト中…"
     }
   },
   "NativeShell": {

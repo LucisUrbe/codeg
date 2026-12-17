@@ -6342,6 +6342,21 @@
       "label": "Criar tarefas a fazer",
       "short": "Cria e gere tarefas de trabalho.",
       "hint": "Coloca um cartão no quadro de tarefas a partir da conversa. Desativado por padrão — grava o estado do app."
+    },
+    "web": {
+      "label": "Pesquisar na web",
+      "short": "Pesquisa na web e lê páginas.",
+      "hint": "Permite que um agente pesquise na web pelos provedores de pesquisa configurados e obtenha páginas para leitura. Desativado por padrão. Quais provedores são usados é configurado nas definições de Pesquisa na web abaixo."
+    },
+    "notify": {
+      "label": "Enviar notificações",
+      "short": "Envia uma notificação quando algo precisa de atenção.",
+      "hint": "Permite que um agente envie uma notificação de desktop ou no app com título e corpo. Desativado por padrão."
+    },
+    "memory": {
+      "label": "Lembrar entre sessões",
+      "short": "Lê e grava notas persistentes.",
+      "hint": "Permite que um agente liste, leia, grave, apague e pesquise arquivos de memória persistentes globais e do projeto. Desativado por padrão."
     }
   },
   "DesktopNotificationSettings": {
@@ -15147,6 +15162,52 @@
         "usage": "Digite /codeg-extension-authoring seguido do que a extensão deve fazer, por exemplo /codeg-extension-authoring um item na barra de status que conte os comandos bloqueados hoje. No Codex, use $codeg-extension-authoring. O agente verifica o trabalho com codeg-cli extension validate e o carrega com codeg-cli extension dev, que exige o Acesso pela linha de comando ativado. Um agente recebe a habilidade nas conversas iniciadas depois que você a ativar.",
         "nameTaken": "Uma habilidade sua chamada codeg-extension-authoring está no caminho. Renomeie-a em Habilidades › Gerenciadas pelo Codeg para usar a integrada."
       }
+    },
+    "W1": {}
+  },
+  "WebSearchSettings": {
+    "title": "Pesquisa na web",
+    "description": "Configure os provedores que os agentes usam para pesquisar na web e como alternar quando um atinge um limite.",
+    "loadFailed": "Falha ao carregar: {detail}",
+    "saveFailed": "Falha ao salvar as configurações de pesquisa na web",
+    "saved": "Configurações de pesquisa na web salvas",
+    "mode": {
+      "label": "Modo de pesquisa",
+      "default": "Padrão",
+      "any": "Qualquer provedor",
+      "off": "Desativado",
+      "defaultDescription": "Usar sempre o provedor padrão.",
+      "anyDescription": "Muda para outro provedor quando um atinge um limite de taxa.",
+      "offDescription": "Desativa a pesquisa na web. Os agentes não podem pesquisar na web."
+    },
+    "provider": {
+      "keyless": "Nenhuma chave necessária",
+      "keySet": "Chave de API definida",
+      "defaultBadge": "Padrão",
+      "makeDefault": "Definir como padrão",
+      "useAsDefault": "Usar {name} como padrão",
+      "enable": "Ativar {name}",
+      "configure": "Configurar {name}",
+      "apiKeyLabel": "Chave de API",
+      "apiKeyPlaceholder": "Chave de API opcional para maior cota — deixe em branco para manter a chave existente",
+      "clearKey": "Limpar chave",
+      "save": "Salvar",
+      "test": "Testar",
+      "testing": "Testando…",
+      "testOk": "Teste aprovado: {count} resultados",
+      "testFailed": "Falha no teste",
+      "saved": "Configurações do provedor salvas",
+      "saveFailed": "Falha ao salvar as configurações do provedor"
+    },
+    "searxng": {
+      "title": "SearXNG (auto-hospedado)",
+      "description": "Use sua própria instância do SearXNG como provedor de pesquisa.",
+      "baseUrlLabel": "URL base",
+      "baseUrlPlaceholder": "https://searx.example.com",
+      "enable": "Ativar SearXNG",
+      "save": "Salvar",
+      "test": "Testar",
+      "testing": "Testando…"
     }
   },
   "NativeShell": {

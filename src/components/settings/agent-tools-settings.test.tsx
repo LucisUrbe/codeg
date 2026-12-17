@@ -13,6 +13,8 @@ vi.mock("@/lib/api", () => ({
   setBrowserToolsSettings: vi.fn(),
   getChatAuthoringSettings: vi.fn(),
   setChatAuthoringSettings: vi.fn(),
+  getUtilityToolsSettings: vi.fn(),
+  saveUtilityToolsSettings: vi.fn(),
 }))
 
 vi.mock("@/lib/computer/computer-api", () => ({
@@ -54,6 +56,8 @@ import {
   getFeedbackSettings,
   getQuestionSettings,
   getSessionInfoSettings,
+  getUtilityToolsSettings,
+  saveUtilityToolsSettings,
   setBrowserToolsSettings,
   setChatAuthoringSettings,
   setFeedbackSettings,
@@ -76,6 +80,8 @@ const mockGetBrowser = vi.mocked(getBrowserToolsSettings)
 const mockSetBrowser = vi.mocked(setBrowserToolsSettings)
 const mockGetChat = vi.mocked(getChatAuthoringSettings)
 const mockSetChat = vi.mocked(setChatAuthoringSettings)
+const mockGetUtility = vi.mocked(getUtilityToolsSettings)
+const mockSaveUtility = vi.mocked(saveUtilityToolsSettings)
 const mockPrime = vi.mocked(primeFeedbackEnabled)
 const mockGetComputer = vi.mocked(getComputerToolsSettings)
 const mockSetComputer = vi.mocked(setComputerToolsEnabled)
@@ -89,6 +95,9 @@ const LABELS = {
   computer: "See and use your desktop's windows",
   automations: "Create automations",
   workTasks: "Create to-do tasks",
+  web: "Search the web",
+  notify: "Send notifications",
+  memory: "Remember across sessions",
 } as const
 
 function renderWithIntl() {
@@ -124,6 +133,9 @@ function primeBackend(
     computer?: boolean
     automations?: boolean
     workTasks?: boolean
+    web?: boolean
+    notify?: boolean
+    memory?: boolean
   } = {}
 ) {
   const {
@@ -135,6 +147,9 @@ function primeBackend(
     computer = false,
     automations = false,
     workTasks = false,
+    web = false,
+    notify = false,
+    memory = false,
   } = overrides
   mockGetFeedback.mockResolvedValue({ enabled: feedback })
   mockGetQuestion.mockResolvedValue({ enabled: question })
@@ -147,11 +162,17 @@ function primeBackend(
     automations_enabled: automations,
     work_tasks_enabled: workTasks,
   })
+  mockGetUtility.mockResolvedValue({
+    web_enabled: web,
+    notify_enabled: notify,
+    memory_enabled: memory,
+  })
   mockSetFeedback.mockImplementation(async (next) => next)
   mockSetQuestion.mockImplementation(async (next) => next)
   mockSetSessionInfo.mockImplementation(async (next) => next)
   mockSetBrowser.mockImplementation(async (next) => next)
   mockSetChat.mockImplementation(async (next) => next)
+  mockSaveUtility.mockImplementation(async (next) => next)
   // The computer record carries two more settings this panel never edits;
   // they come back as stored.
   mockGetComputer.mockResolvedValue({
@@ -230,6 +251,60 @@ describe("AgentToolsSettingsSection", () => {
     expect(mockSetFeedback).not.toHaveBeenCalled()
     expect(mockSetSessionInfo).not.toHaveBeenCalled()
     expect(mockSetChat).not.toHaveBeenCalled()
+    expect(mockSaveUtility).not.toHaveBeenCalled()
+  })
+
+  it("writes the utility-tool record whole when one of its switches moved", async () => {
+    primeBackend({ web: false, notify: true, memory: false })
+
+    renderWithIntl()
+    await loaded()
+
+    expect(screen.getByLabelText(LABELS.web)).toHaveAttribute(
+      "data-state",
+      "unchecked"
+    )
+    expect(screen.getByLabelText(LABELS.notify)).toHaveAttribute(
+      "data-state",
+      "checked"
+    )
+    expect(screen.getByLabelText(LABELS.memory)).toHaveAttribute(
+      "data-state",
+      "unchecked"
+    )
+
+    fireEvent.click(screen.getByLabelText(LABELS.web))
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() =>
+      expect(mockSaveUtility).toHaveBeenCalledWith({
+        web_enabled: true,
+        notify_enabled: true,
+        memory_enabled: false,
+      })
+    )
+    expect(mockSetChat).not.toHaveBeenCalled()
+    expect(mockSetBrowser).not.toHaveBeenCalled()
+  })
+
+  it("follows a utility-tools broadcast from another window", async () => {
+    primeBackend()
+    renderWithIntl()
+    await loaded()
+
+    const utilityHandler = () =>
+      handlers.get("utility-tools-settings://changed")
+    await waitFor(() => expect(utilityHandler()).toBeDefined())
+    act(() =>
+      utilityHandler()?.({
+        web_enabled: true,
+        notify_enabled: false,
+        memory_enabled: true,
+      })
+    )
+    await waitFor(() => expect(screen.getByLabelText(LABELS.web)).toBeChecked())
+    expect(screen.getByLabelText(LABELS.memory)).toBeChecked()
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
   })
 
   /** The browser group is the one switch here that is off out of the box, and

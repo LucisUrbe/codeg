@@ -6342,6 +6342,21 @@
       "label": "To-do-Aufgaben erstellen",
       "short": "Erstellt und verwaltet Arbeitsaufgaben.",
       "hint": "Stellt aus der Unterhaltung heraus eine Karte auf das To-do-Board. Standardmäßig aus – schreibt App-Zustand."
+    },
+    "web": {
+      "label": "Im Web suchen",
+      "short": "Sucht im Web und liest Seiten.",
+      "hint": "Erlaubt einem Agenten, über die konfigurierten Suchanbieter im Web zu suchen und Seiten zum Lesen abzurufen. Standardmäßig aus. Welche Anbieter verwendet werden, wird in den Web-Suche-Einstellungen unten konfiguriert."
+    },
+    "notify": {
+      "label": "Benachrichtigungen senden",
+      "short": "Sendet eine Benachrichtigung, wenn etwas Aufmerksamkeit braucht.",
+      "hint": "Erlaubt einem Agenten, eine Desktop- oder In-App-Benachrichtigung mit Titel und Text zu senden. Standardmäßig aus."
+    },
+    "memory": {
+      "label": "Über Sitzungen hinweg merken",
+      "short": "Liest und schreibt dauerhafte Notizen.",
+      "hint": "Erlaubt einem Agenten, dauerhafte globale und projektspezifische Gedächtnisdateien aufzulisten, zu lesen, zu schreiben, zu löschen und zu durchsuchen. Standardmäßig aus."
     }
   },
   "DesktopNotificationSettings": {
@@ -15147,6 +15162,52 @@
         "usage": "Gib /codeg-extension-authoring gefolgt davon ein, was die Erweiterung tun soll, zum Beispiel /codeg-extension-authoring ein Statusleisten-Element, das die heute blockierten Befehle zählt. In Codex verwendest du $codeg-extension-authoring. Der Agent prüft seine Arbeit mit codeg-cli extension validate und lädt sie mit codeg-cli extension dev; dafür muss der Befehlszeilenzugriff eingeschaltet sein. Ein Agent erhält den Skill in Unterhaltungen, die nach dem Aktivieren beginnen.",
         "nameTaken": "Ein Skill von dir namens codeg-extension-authoring steht im Weg. Benenne ihn unter Skills › Von Codeg verwaltet um, um den mitgelieferten zu verwenden."
       }
+    },
+    "W1": {}
+  },
+  "WebSearchSettings": {
+    "title": "Websuche",
+    "description": "Konfigurieren Sie die Anbieter, die Agenten zum Suchen im Web nutzen, und wie bei Erreichen eines Limits gewechselt wird.",
+    "loadFailed": "Laden fehlgeschlagen: {detail}",
+    "saveFailed": "Websuche-Einstellungen konnten nicht gespeichert werden",
+    "saved": "Websuche-Einstellungen gespeichert",
+    "mode": {
+      "label": "Suchmodus",
+      "default": "Standard",
+      "any": "Beliebiger Anbieter",
+      "off": "Aus",
+      "defaultDescription": "Immer den Standardanbieter verwenden.",
+      "anyDescription": "Wechselt zu einem anderen Anbieter, wenn einer ein Ratenlimit erreicht.",
+      "offDescription": "Websuche ausschalten. Agenten können nicht im Web suchen."
+    },
+    "provider": {
+      "keyless": "Kein Schlüssel nötig",
+      "keySet": "API-Schlüssel gesetzt",
+      "defaultBadge": "Standard",
+      "makeDefault": "Als Standard festlegen",
+      "useAsDefault": "{name} als Standard verwenden",
+      "enable": "{name} aktivieren",
+      "configure": "{name} konfigurieren",
+      "apiKeyLabel": "API-Schlüssel",
+      "apiKeyPlaceholder": "Optionaler API-Schlüssel für höheres Kontingent – leer lassen, um den vorhandenen Schlüssel zu behalten",
+      "clearKey": "Schlüssel löschen",
+      "save": "Speichern",
+      "test": "Testen",
+      "testing": "Teste…",
+      "testOk": "Test bestanden: {count} Ergebnisse",
+      "testFailed": "Test fehlgeschlagen",
+      "saved": "Anbietereinstellungen gespeichert",
+      "saveFailed": "Anbietereinstellungen konnten nicht gespeichert werden"
+    },
+    "searxng": {
+      "title": "SearXNG (selbst gehostet)",
+      "description": "Eigene SearXNG-Instanz als Suchanbieter verwenden.",
+      "baseUrlLabel": "Basis-URL",
+      "baseUrlPlaceholder": "https://searx.example.com",
+      "enable": "SearXNG aktivieren",
+      "save": "Speichern",
+      "test": "Testen",
+      "testing": "Teste…"
     }
   },
   "NativeShell": {

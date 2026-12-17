@@ -750,6 +750,31 @@ export const BROWSER_TOOLS_SETTINGS_CHANGED_EVENT =
  *  Rust `DELEGATION_SETTINGS_CHANGED_EVENT`. */
 export const DELEGATION_SETTINGS_CHANGED_EVENT = "delegation-settings://changed"
 
+/** Global side-channel announcing utility-tools enable/disable
+ *  (`web_search` / `web_fetch`, `send_notification`, `memory`). Payload is
+ *  `UtilityToolsSettings`. Mirrors the Rust
+ *  `UTILITY_TOOLS_SETTINGS_CHANGED_EVENT`. */
+export const UTILITY_TOOLS_SETTINGS_CHANGED_EVENT =
+  "utility-tools-settings://changed"
+
+/** Global side-channel announcing a web-search router/provider settings save.
+ *  Payload is the sanitized `WebSearchSettingsView` (no raw API keys).
+ *  Mirrors the Rust `WEB_SEARCH_SETTINGS_CHANGED_EVENT`. */
+export const WEB_SEARCH_SETTINGS_CHANGED_EVENT = "web-search-settings://changed"
+
+/** Broadcast when an agent asks to notify the user through
+ *  `send_notification`. Desktop posts the native notification itself; server
+ *  mode has no OS backend, so connected clients render it as a toast.
+ *  Mirrors the Rust `UTILITY_NOTIFICATION_EVENT`. */
+export const UTILITY_NOTIFICATION_EVENT = "utility-notification://requested"
+
+/** Payload for [UTILITY_NOTIFICATION_EVENT]. Mirrors the Rust
+ *  `UtilityNotificationEvent`. */
+export interface UtilityNotificationEvent {
+  title: string
+  body: string
+}
+
 /** Payload for the global `tabs://changed` side-channel that keeps every
  *  client's open-tab set in sync across desktop + browsers. Mirrors the Rust
  *  `TabsChanged` struct. The full conversation-bound tab set is sent as a

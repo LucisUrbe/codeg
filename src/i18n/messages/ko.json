@@ -6342,6 +6342,21 @@
       "label": "할 일 작업 만들기",
       "short": "작업 태스크를 만들고 관리합니다.",
       "hint": "대화에서 할 일 보드에 카드를 추가합니다. 기본값은 꺼짐 — 앱 상태를 기록합니다."
+    },
+    "web": {
+      "label": "웹 검색",
+      "short": "웹을 검색하고 페이지를 읽습니다.",
+      "hint": "에이전트가 설정한 검색 제공자로 웹을 검색하고 페이지를 가져와 읽을 수 있게 합니다. 기본값은 꺼짐입니다. 사용할 제공자는 아래 웹 검색 설정에서 구성할 수 있습니다."
+    },
+    "notify": {
+      "label": "알림 보내기",
+      "short": "확인이 필요할 때 알림을 보냅니다.",
+      "hint": "에이전트가 제목과 본문이 있는 데스크톱 또는 앱 내 알림을 보낼 수 있게 합니다. 기본값은 꺼짐입니다."
+    },
+    "memory": {
+      "label": "세션을 넘어 기억하기",
+      "short": "영구 메모를 읽고 씁니다.",
+      "hint": "에이전트가 영구적인 전역 및 프로젝트 메모리 파일을 나열, 읽기, 쓰기, 삭제, 검색할 수 있게 합니다. 기본값은 꺼짐입니다."
     }
   },
   "DesktopNotificationSettings": {
@@ -15147,6 +15162,52 @@
         "usage": "입력창에 /codeg-extension-authoring과 확장이 할 일을 입력하세요. 예: /codeg-extension-authoring 오늘 차단한 명령 수를 상태 표시줄에 보여 줘. Codex에서는 $codeg-extension-authoring을 사용합니다. 에이전트는 codeg-cli extension validate로 검사하고 codeg-cli extension dev로 불러오며, 후자는 명령줄 액세스가 켜져 있어야 합니다. 스킬은 활성화한 뒤 새로 시작한 대화에서 사용할 수 있습니다.",
         "nameTaken": "codeg-extension-authoring이라는 사용자 스킬이 막고 있습니다. 기본 제공 스킬을 쓰려면 스킬 › Codeg 관리에서 이름을 바꾸세요."
       }
+    },
+    "W1": {}
+  },
+  "WebSearchSettings": {
+    "title": "웹 검색",
+    "description": "에이전트가 웹 검색에 사용할 제공자와 한도에 도달했을 때의 전환 방식을 설정합니다.",
+    "loadFailed": "불러오지 못했습니다: {detail}",
+    "saveFailed": "웹 검색 설정을 저장하지 못했습니다",
+    "saved": "웹 검색 설정을 저장했습니다",
+    "mode": {
+      "label": "검색 모드",
+      "default": "기본",
+      "any": "모든 제공자",
+      "off": "끄기",
+      "defaultDescription": "항상 기본 제공자를 사용합니다.",
+      "anyDescription": "한 제공자가 속도 제한에 도달하면 다른 제공자로 전환합니다.",
+      "offDescription": "웹 검색을 끕니다. 에이전트가 웹을 검색할 수 없습니다."
+    },
+    "provider": {
+      "keyless": "키가 필요 없음",
+      "keySet": "API 키 설정됨",
+      "defaultBadge": "기본",
+      "makeDefault": "기본으로 설정",
+      "useAsDefault": "{name}을(를) 기본 제공자로 사용",
+      "enable": "{name} 사용",
+      "configure": "{name} 구성",
+      "apiKeyLabel": "API 키",
+      "apiKeyPlaceholder": "더 높은 할당량을 위한 선택적 API 키 — 비워 두면 기존 키 유지",
+      "clearKey": "키 지우기",
+      "save": "저장",
+      "test": "테스트",
+      "testing": "테스트 중…",
+      "testOk": "테스트 성공: 결과 {count}개",
+      "testFailed": "테스트 실패",
+      "saved": "제공자 설정을 저장했습니다",
+      "saveFailed": "제공자 설정을 저장하지 못했습니다"
+    },
+    "searxng": {
+      "title": "SearXNG(자체 호스팅)",
+      "description": "자체 SearXNG 인스턴스를 검색 제공자로 사용합니다.",
+      "baseUrlLabel": "기본 URL",
+      "baseUrlPlaceholder": "https://searx.example.com",
+      "enable": "SearXNG 사용",
+      "save": "저장",
+      "test": "테스트",
+      "testing": "테스트 중…"
     }
   },
   "NativeShell": {
