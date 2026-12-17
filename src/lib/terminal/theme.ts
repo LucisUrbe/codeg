@@ -82,6 +82,23 @@ function resolveBackgroundColor(
 }
 
 /**
+ * 读取当前主题的 --foreground（经典主题的暖石/墨色文字等）并归一成 xterm
+ * 认得的 #rrggbb；读不到或转换失败（旧 WebKit 不认 oklch）返回 null，让调用方
+ * 回落到预设常量。
+ */
+function resolveForegroundColor(): string | null {
+  if (typeof document === "undefined") return null
+  try {
+    const raw = getComputedStyle(document.documentElement)
+      .getPropertyValue("--foreground")
+      .trim()
+    return raw ? toHexColor(raw) : null
+  } catch {
+    return null
+  }
+}
+
+/**
  * 解析终端应当使用的 xterm 主题。
  *
  * ★ 交给 xterm 的背景色必须是它自己解析得动的写法。xterm 的 css.toColor 只用正则认
@@ -101,7 +118,13 @@ export function getTerminalTheme(container: HTMLElement | null): ITheme {
   // 否则为 null，下面就是原来的行为。颜色已按清单规则校验成 xterm 正则认得的十六进制。
   const colors = activeTerminalColors(dark)
   const preset = dark ? DARK_THEME : LIGHT_THEME
-  const baseTheme: ITheme = colors ? { ...preset, ...colors } : preset
+  const foreground = resolveForegroundColor()
+  const themedPreset: ITheme = foreground
+    ? { ...preset, foreground, cursor: foreground }
+    : preset
+  const baseTheme: ITheme = colors
+    ? { ...themedPreset, ...colors }
+    : themedPreset
 
   // 背景图开启：终端画布透明，透出所属 ws-surface 面板的磨砂表面（跟随面板不透明度滑块），
   // 而非用不透明色盖住背景图。只改 background；cursorAccent 保留主题不透明色，块状光标下的

@@ -33,6 +33,12 @@ export const EDITOR_CANVAS_BG: Record<
   blue: { light: "#fcfdff", dark: "#14171e" },
   yellow: { light: "#fefdfa", dark: "#1a1710" },
   violet: { light: "#fdfdff", dark: "#17161d" },
+  openchamber: { light: "#f2f0e5", dark: "#1c1a18" },
+  catppuccin: { light: "#eff1f5", dark: "#1e1e2e" },
+  "tokyo-night": { light: "#e1e2e7", dark: "#1a1b26" },
+  gruvbox: { light: "#fbf1c7", dark: "#1d2021" },
+  nord: { light: "#eceff4", dark: "#2e3440" },
+  "rose-pine": { light: "#faf4ed", dark: "#191724" },
 }
 
 // Current-line highlight per theme color = that theme's `--muted` token (see the
@@ -57,6 +63,12 @@ export const EDITOR_LINE_HIGHLIGHT: Record<
   blue: { light: "#eff4fd", dark: "#23282f" },
   yellow: { light: "#f8f4eb", dark: "#2b271f" },
   violet: { light: "#f4f3fc", dark: "#27262f" },
+  openchamber: { light: "#e6e4d9", dark: "#282726" },
+  catppuccin: { light: "#e6e9ef", dark: "#313244" },
+  "tokyo-night": { light: "#d5d6db", dark: "#292e42" },
+  gruvbox: { light: "#f2e5bc", dark: "#32302f" },
+  nord: { light: "#e5e9f0", dark: "#3b4252" },
+  "rose-pine": { light: "#f2e9e1", dark: "#26233a" },
 }
 
 // A Monaco theme name encodes both axes: light/dark mode and the active theme color.
@@ -645,13 +657,18 @@ export function monacoWsbgThemeName(baseTheme: string, alpha: number): string {
 }
 
 // Recover (color, dark) from a base name produced by `monacoThemeName`
-// (`codeg-{light|dark}-{color}`).
+// (`codeg-{light|dark}-{color}`). Classic ids contain hyphens
+// (`tokyo-night`, `rose-pine`), so strip the whole prefix rather than taking
+// the text after the last dash.
 function parseMonacoThemeName(baseTheme: string): {
   color: ThemeColor
   dark: boolean
 } {
   const dark = baseTheme.includes("-dark-")
-  const tail = baseTheme.slice(baseTheme.lastIndexOf("-") + 1)
+  const prefix = dark ? "codeg-dark-" : "codeg-light-"
+  const tail = baseTheme.startsWith(prefix)
+    ? baseTheme.slice(prefix.length)
+    : baseTheme.slice(baseTheme.lastIndexOf("-") + 1)
   const color = (THEME_COLORS as readonly string[]).includes(tail)
     ? (tail as ThemeColor)
     : DEFAULT_THEME_COLOR

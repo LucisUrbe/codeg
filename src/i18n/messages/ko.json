@@ -97,8 +97,15 @@
         "green": "Green",
         "blue": "Blue",
         "yellow": "Yellow",
-        "violet": "Violet"
-      }
+        "violet": "Violet",
+        "openchamber": "OpenChamber",
+        "catppuccin": "Catppuccin",
+        "tokyo-night": "Tokyo Night",
+        "gruvbox": "Gruvbox",
+        "nord": "Nord",
+        "rose-pine": "Rosé Pine"
+      },
+      "classicThemesTitle": "클래식 테마"
     },
     "customStyle": {
       "sectionTitle": "사용자 지정 스타일",

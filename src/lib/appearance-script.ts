@@ -137,7 +137,7 @@ export const EXTENSION_THEME_VALUE_MAX_LEN = 64
 const SCRIPT = `
 (function() {
   try {
-    var VALID_COLORS = ["neutral","zinc","slate","stone","gray","red","rose","orange","green","blue","yellow","violet"];
+    var VALID_COLORS = ["neutral","zinc","slate","stone","gray","red","rose","orange","green","blue","yellow","violet","openchamber","catppuccin","tokyo-night","gruvbox","nord","rose-pine"];
     var VALID_ZOOMS = [80, 90, 100, 110, 125, 150, 175, 200, 250, 300];
 
     var storedColor = localStorage.getItem("${STORAGE_KEY_THEME_COLOR}");

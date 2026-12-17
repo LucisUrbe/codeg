@@ -391,15 +391,16 @@ export function TerminalView({
         return true
       })
 
-      // Watch <html> for theme (class) and workspace-background (data-workspace-bg)
-      // switching — both change what getTerminalTheme returns (dark/light palette,
-      // and transparent-vs-opaque background), so re-push the theme on either.
+      // Watch <html> for theme color (data-theme), mode (class) and
+      // workspace-background (data-workspace-bg) switching — all change what
+      // getTerminalTheme returns (surface/foreground palette, transparent-vs-
+      // opaque background), so re-push the theme on any of them.
       const themeObserver = new MutationObserver(() => {
         term.options.theme = getTerminalTheme(containerRef.current)
       })
       themeObserver.observe(document.documentElement, {
         attributes: true,
-        attributeFilter: ["class", "data-workspace-bg"],
+        attributeFilter: ["class", "data-theme", "data-workspace-bg"],
       })
       // An extension terminal color scheme chosen, changed or gone away
       // (plan deltas D48): re-push the theme too.

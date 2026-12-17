@@ -97,8 +97,15 @@
         "green": "Green",
         "blue": "Blue",
         "yellow": "Yellow",
-        "violet": "Violet"
-      }
+        "violet": "Violet",
+        "openchamber": "OpenChamber",
+        "catppuccin": "Catppuccin",
+        "tokyo-night": "Tokyo Night",
+        "gruvbox": "Gruvbox",
+        "nord": "Nord",
+        "rose-pine": "Rosé Pine"
+      },
+      "classicThemesTitle": "Temas clásicos"
     },
     "customStyle": {
       "sectionTitle": "Estilo personalizado",

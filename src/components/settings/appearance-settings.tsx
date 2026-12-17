@@ -48,11 +48,12 @@ import {
 import { cn } from "@/lib/utils"
 import { useExtensionsStore } from "@/stores/extensions-store"
 import {
+  BASE_THEME_COLORS,
+  CLASSIC_THEME_COLORS,
+  CLASSIC_THEME_SWATCHES,
   DEFAULT_ZOOM_LEVEL,
   THEME_COLOR_PREVIEW,
-  THEME_COLORS,
   ZOOM_LEVELS,
-  type ThemeColor,
   type ZoomLevel,
 } from "@/lib/theme-presets"
 import { PetManagerSection } from "./pet-manager-section"
@@ -360,14 +361,14 @@ export function AppearanceSettings() {
           </p>
 
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
-            {THEME_COLORS.map((color) => {
+            {BASE_THEME_COLORS.map((color) => {
               const isActive = themeColor === color && !extensionThemeShown
               return (
                 <button
                   key={color}
                   type="button"
                   onClick={() => {
-                    setThemeColor(color as ThemeColor)
+                    setThemeColor(color)
                     // A built-in preset replaces an extension theme.
                     if (extensionTheme !== null) setExtensionTheme(null)
                   }}
@@ -389,6 +390,50 @@ export function AppearanceSettings() {
                 </button>
               )
             })}
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-muted-foreground">
+              {t("themeColor.classicThemesTitle")}
+            </p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {CLASSIC_THEME_COLORS.map((color) => {
+                const isActive = themeColor === color && !extensionThemeShown
+                const swatch = CLASSIC_THEME_SWATCHES[color]
+                return (
+                  <button
+                    key={color}
+                    type="button"
+                    onClick={() => {
+                      setThemeColor(color)
+                      if (extensionTheme !== null) setExtensionTheme(null)
+                    }}
+                    aria-pressed={isActive}
+                    className={cn(
+                      "flex items-center gap-2 rounded-md border px-3 py-2 text-xs transition-colors",
+                      "hover:bg-accent hover:text-accent-foreground",
+                      isActive && "border-primary ring-2 ring-primary/30"
+                    )}
+                  >
+                    <span
+                      className="relative size-5 shrink-0 overflow-hidden rounded-full border"
+                      style={{
+                        backgroundImage: `linear-gradient(90deg, ${swatch.lightBg} 0 50%, ${swatch.darkBg} 50% 100%)`,
+                      }}
+                      aria-hidden
+                    >
+                      <span
+                        className="absolute right-0 bottom-0 size-2.5 rounded-tl-full border-t border-l border-background"
+                        style={{ backgroundColor: swatch.accent }}
+                      />
+                    </span>
+                    <span className="truncate">
+                      {t(`themeColor.options.${color}`)}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
           </div>
 
           <ExtensionThemeOptions choices={extensionThemes} />

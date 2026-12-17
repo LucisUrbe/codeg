@@ -6,7 +6,7 @@ import type { CSSProperties } from "react"
  * 12 个 shadcn 官方主题预设的标识符。
  * 实际 CSS 变量值定义在 src/app/globals.css 的 [data-theme="..."] 选择器中。
  */
-export const THEME_COLORS = [
+export const BASE_THEME_COLORS = [
   "neutral",
   "zinc",
   "slate",
@@ -21,6 +21,29 @@ export const THEME_COLORS = [
   "violet",
 ] as const
 
+/**
+ * 6 个内置经典开发者配色主题。每个都在 globals.css 里配了成对的亮/暗变量。
+ */
+export const CLASSIC_THEME_COLORS = [
+  "openchamber",
+  "catppuccin",
+  "tokyo-night",
+  "gruvbox",
+  "nord",
+  "rose-pine",
+] as const
+
+/**
+ * 全部内置主题色的并集：现有消费方（文件夹颜色选择器、
+ * Record<ThemeColor, …> 映射表）无需区分基础预设与经典主题。
+ */
+export const THEME_COLORS = [
+  ...BASE_THEME_COLORS,
+  ...CLASSIC_THEME_COLORS,
+] as const
+
+export type BaseThemeColor = (typeof BASE_THEME_COLORS)[number]
+export type ClassicThemeColor = (typeof CLASSIC_THEME_COLORS)[number]
 export type ThemeColor = (typeof THEME_COLORS)[number]
 
 export const FOLDER_THEME_COLOR_INHERIT = "inherit" as const
@@ -88,6 +111,52 @@ export const THEME_COLOR_PREVIEW: Record<ThemeColor, string> = {
   blue: "oklch(0.546 0.245 262.881)",
   yellow: "oklch(0.795 0.184 86.047)",
   violet: "oklch(0.606 0.25 292.717)",
+  openchamber: "oklch(0.567 0.152 45.02)",
+  catppuccin: "oklch(0.555 0.25 297.016)",
+  "tokyo-night": "oklch(0.6 0.18 257.527)",
+  gruvbox: "oklch(0.618 0.128 70.674)",
+  nord: "oklch(0.594 0.077 254.028)",
+  "rose-pine": "oklch(0.599 0.107 2.655)",
+}
+
+/**
+ * 经典主题的双色预览：Appearance 页用 亮底 / 暗底 拼出双色圆点，
+ * 再用 accent 点出主色。十六进制字符串与 globals.css 的亮/暗底色一致。
+ */
+export const CLASSIC_THEME_SWATCHES: Record<
+  ClassicThemeColor,
+  { lightBg: string; darkBg: string; accent: string }
+> = {
+  openchamber: {
+    lightBg: "#fffcf0",
+    darkBg: "#151312",
+    accent: "#bc5215",
+  },
+  catppuccin: {
+    lightBg: "#eff1f5",
+    darkBg: "#1e1e2e",
+    accent: "#8839ef",
+  },
+  "tokyo-night": {
+    lightBg: "#e1e2e7",
+    darkBg: "#1a1b26",
+    accent: "#2e7de9",
+  },
+  gruvbox: {
+    lightBg: "#fbf1c7",
+    darkBg: "#1d2021",
+    accent: "#b57614",
+  },
+  nord: {
+    lightBg: "#eceff4",
+    darkBg: "#2e3440",
+    accent: "#5e81ac",
+  },
+  "rose-pine": {
+    lightBg: "#faf4ed",
+    darkBg: "#191724",
+    accent: "#b4637a",
+  },
 }
 
 /**
@@ -101,6 +170,8 @@ export const THEME_COLOR_PREVIEW: Record<ThemeColor, string> = {
  *
  * 实测对比度（Y=L³ 换算，对 light --sidebar 0.985 与悬停底 0.94；dark 0.205 与 0.22）
  * 最低一档是 green light 的 5.4:1 / 悬停 4.7:1，全部过 14px 正文的 AA 4.5:1。
+ * 经典主题的纸张色侧边栏略深（如 Tokyo Night Day 的 #D5D6DB），亮色强调色
+ * 相应压到 0.50 以下一档，保证在侧边栏与悬停底上仍过 AA 4.5:1。
  * 改任何一个值都要重算一遍，别只挑好看的色号
  * （见 memory: sidebar 对比度下限）。
  *
@@ -139,6 +210,30 @@ export const THEME_COLOR_TITLE: Record<
   violet: {
     light: "oklch(0.5 0.25 292.717)",
     dark: "oklch(0.8 0.111 293.009)",
+  },
+  openchamber: {
+    light: "oklch(0.495 0.142 45.02)",
+    dark: "oklch(0.8 0.126 49.3)",
+  },
+  catppuccin: {
+    light: "oklch(0.5 0.25 297.016)",
+    dark: "oklch(0.8 0.119 304.769)",
+  },
+  "tokyo-night": {
+    light: "oklch(0.47 0.171 257.527)",
+    dark: "oklch(0.8 0.1 264.202)",
+  },
+  gruvbox: {
+    light: "oklch(0.495 0.107 70.674)",
+    dark: "oklch(0.832 0.159 82.987)",
+  },
+  nord: {
+    light: "oklch(0.495 0.077 254.028)",
+    dark: "oklch(0.8 0.062 217.469)",
+  },
+  "rose-pine": {
+    light: "oklch(0.5 0.107 2.655)",
+    dark: "oklch(0.836 0.054 21.141)",
   },
 }
 
