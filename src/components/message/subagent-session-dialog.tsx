@@ -95,36 +95,32 @@ function inProgressToolCallsByTurn(
   return out
 }
 
-interface Props {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+/** Chrome-free body of a native harness sub-agent transcript. Owns the
+ *  `get_conversation` read, live 2s polling and the first-load/error/empty
+ *  states; hosts supply their own header/drawer or docked chrome. */
+export interface AgentSessionTranscriptViewProps {
   /** The child's native session id (`agent_stats.child_session_id`, or the live
    *  `meta.grokSubagentSession.childSessionId`). */
   sessionId: string
   agentType: AgentType
-  /** The sub-agent's declared type ("general-purpose", "explore", …) — the
-   *  dialog's subtitle, since a child session has no user-set title. */
+  /** The sub-agent's declared type ("general-purpose", "explore", …). */
   subagentType?: string | null
   /** The parent's `description` argument: what this child was asked to do. */
   description?: string | null
   /** Keep re-reading the transcript while true (the child is still running). */
   live?: boolean
+  /** Gate reads/polling while hidden; defaults true. */
+  active?: boolean
 }
 
-export function SubagentSessionDialog({
-  open,
-  onOpenChange,
+export function AgentSessionTranscriptView({
   sessionId,
   agentType,
-  subagentType,
-  description,
   live = false,
-}: Props) {
+  active = true,
+}: AgentSessionTranscriptViewProps) {
   const t = useTranslations("Folder.chat.contentParts")
   const sharedT = useTranslations("Folder.chat.shared")
-  // The dialog is a state toggle, not a route: without a history entry behind
-  // it, the back gesture unloads the whole page instead of closing the dialog.
-  useHistoryBackDismiss(open, () => onOpenChange(false))
   const pageHandoffName = usePageHandoffName()
   const [messages, setMessages] = useState<AdaptedMessage[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -187,16 +183,16 @@ export function SubagentSessionDialog({
   )
 
   useEffect(() => {
-    if (!open) return
+    if (!active) return
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on open; the loader flips `loading` before awaiting
     void load(true)
-  }, [open, load])
+  }, [active, load])
 
   useEffect(() => {
-    if (!open || !live) return
+    if (!active || !live) return
     const timer = window.setInterval(() => void load(false), LIVE_REFRESH_MS)
     return () => window.clearInterval(timer)
-  }, [open, live, load])
+  }, [active, live, load])
 
   // The child's status rows answer to its own transcript's index, not to the
   // thread this drawer is opened from (`@/lib/delegation-status-index`). The
@@ -213,6 +209,75 @@ export function SubagentSessionDialog({
       ),
     [indexDelegationStatus, messages]
   )
+
+  return (
+    /* No native scroll anchoring: a long reply's timeline keeps the view
+        still itself as its rows are drawn and change height
+        (`useTimelineWindow`), as in the transcript's own port. */
+    <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 [overflow-anchor:none]">
+      {loading && messages == null ? (
+        <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+          <Loader2 className="mr-2 size-3.5 animate-spin" />
+          {t("agentSessionLoading")}
+        </div>
+      ) : error ? (
+        <p className="text-xs text-destructive" role="alert">
+          {error}
+        </p>
+      ) : messages && messages.length > 0 ? (
+        <DelegationStatusIndexProvider value={delegationStatusIndex}>
+          <div className="flex flex-col gap-4">
+            {messages.map((message, i) => (
+              <div
+                key={`${message.id ?? "turn"}-${i}`}
+                className={cn(
+                  "flex flex-col gap-2",
+                  // The kickoff prompt (and any later user turn) reads as
+                  // an aside — the child's own work is the content here.
+                  message.role === "user" &&
+                    "rounded-lg bg-muted/50 px-3 py-2 text-sm"
+                )}
+              >
+                <ContentPartsRenderer
+                  parts={message.content}
+                  role={message.role}
+                />
+              </div>
+            ))}
+          </div>
+        </DelegationStatusIndexProvider>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          {t("agentSessionEmpty")}
+        </p>
+      )}
+    </div>
+  )
+}
+
+interface Props {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  sessionId: string
+  agentType: AgentType
+  subagentType?: string | null
+  description?: string | null
+  live?: boolean
+}
+
+export function SubagentSessionDialog({
+  open,
+  onOpenChange,
+  sessionId,
+  agentType,
+  subagentType,
+  description,
+  live = false,
+}: Props) {
+  const t = useTranslations("Folder.chat.contentParts")
+  // The dialog is a state toggle, not a route: without a history entry behind
+  // it, the back gesture unloads the whole page instead of closing the dialog.
+  useHistoryBackDismiss(open, () => onOpenChange(false))
 
   const subtitle = [subagentType, description].filter(Boolean).join(" · ")
 
@@ -247,47 +312,14 @@ export function SubagentSessionDialog({
           ) : null}
         </header>
 
-        {/* No native scroll anchoring: a long reply's timeline keeps the view
-            still itself as its rows are drawn and change height
-            (`useTimelineWindow`), as in the transcript's own port. */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 [overflow-anchor:none]">
-          {loading && messages == null ? (
-            <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
-              <Loader2 className="mr-2 size-3.5 animate-spin" />
-              {t("agentSessionLoading")}
-            </div>
-          ) : error ? (
-            <p className="text-xs text-destructive" role="alert">
-              {error}
-            </p>
-          ) : messages && messages.length > 0 ? (
-            <DelegationStatusIndexProvider value={delegationStatusIndex}>
-              <div className="flex flex-col gap-4">
-                {messages.map((message, i) => (
-                  <div
-                    key={`${message.id ?? "turn"}-${i}`}
-                    className={cn(
-                      "flex flex-col gap-2",
-                      // The kickoff prompt (and any later user turn) reads as
-                      // an aside — the child's own work is the content here.
-                      message.role === "user" &&
-                        "rounded-lg bg-muted/50 px-3 py-2 text-sm"
-                    )}
-                  >
-                    <ContentPartsRenderer
-                      parts={message.content}
-                      role={message.role}
-                    />
-                  </div>
-                ))}
-              </div>
-            </DelegationStatusIndexProvider>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              {t("agentSessionEmpty")}
-            </p>
-          )}
-        </div>
+        <AgentSessionTranscriptView
+          sessionId={sessionId}
+          agentType={agentType}
+          subagentType={subagentType}
+          description={description}
+          live={live}
+          active={open}
+        />
       </DrawerContent>
     </Drawer>
   )

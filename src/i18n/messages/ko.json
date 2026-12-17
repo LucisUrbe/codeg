@@ -2586,6 +2586,21 @@
       "untitled": "확인",
       "drawerDescription": "이 대화의 메시지를 개인 에이전트가 확인한 과정"
     },
+    "subAgents": {
+      "title": "서브 에이전트",
+      "total": "서브 에이전트 {count}개",
+      "untitled": "서브 에이전트",
+      "loading": "서브 에이전트를 불러오는 중…",
+      "loadFailed": "서브 에이전트를 불러오지 못했습니다",
+      "retry": "다시 시도",
+      "pending": "서브 에이전트 시작을 기다리는 중…",
+      "deleted": "이 서브 에이전트는 더 이상 사용할 수 없습니다.",
+      "backToList": "목록으로 돌아가기",
+      "backToParent": "상위로 돌아가기",
+      "openInTab": "탭에서 열기",
+      "close": "서브 에이전트 닫기",
+      "nativeTitle": "서브 에이전트 세션"
+    },
     "conversationCard": {
       "untitledConversation": "제목 없는 대화",
       "newConversation": "새 대화",

@@ -13,6 +13,11 @@ import { useState } from "react"
 import { describe, expect, it, vi } from "vitest"
 
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer"
+import {
+  DockedSubagentProvider,
+  DockedViewerScope,
+  useDockedSubagentContext,
+} from "@/contexts/docked-subagent-context"
 import { SessionViewerHost, useSessionViewerHost } from "./session-viewer-host"
 
 // Both viewers reach the runtime provider tree / the conversation API. Stub
@@ -300,5 +305,188 @@ describe("SessionViewerHost", () => {
     }
     render(<Probe />)
     expect(screen.getByTestId("probe")).toHaveTextContent("none")
+  })
+})
+
+function DockedStackProbe() {
+  const docked = useDockedSubagentContext()
+  return (
+    <div data-testid="dock-probe" data-depth={docked.stack.length}>
+      {docked.stack.map((entry, i) => (
+        <span
+          key={i}
+          data-testid={`dock-entry-${i}`}
+          data-kind={entry.kind}
+          data-id={
+            entry.kind === "delegation"
+              ? entry.source.parentToolUseId
+              : entry.kind === "agentSession"
+                ? entry.sessionId
+                : String(entry.conversationId)
+          }
+        />
+      ))}
+    </div>
+  )
+}
+
+function DbChildOpener() {
+  const host = useSessionViewerHost()
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        host?.open({
+          kind: "dbChild",
+          conversationId: 77,
+          parentConversationId: 7,
+          agentType: "codex",
+          title: "Audit",
+        })
+      }
+    >
+      open db child
+    </button>
+  )
+}
+
+function GrokOpener() {
+  const host = useSessionViewerHost()
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        host?.open({
+          kind: "agentSession",
+          sessionId: "sess-7",
+          agentType: "grok",
+          live: true,
+        })
+      }
+    >
+      open grok
+    </button>
+  )
+}
+
+describe("SessionViewerHost — docked sub-agent presenter", () => {
+  it("docks delegation and agentSession requests instead of opening the drawer", () => {
+    render(
+      <DockedSubagentProvider canDock>
+        <DockedStackProbe />
+        <Harness>
+          <OpenerCard toolUseId="tool-42" />
+        </Harness>
+      </DockedSubagentProvider>
+    )
+    act(() => screen.getByText("open tool-42").click())
+    expect(screen.queryByTestId("delegation-viewer")).not.toBeInTheDocument()
+    expect(screen.getByTestId("dock-probe")).toHaveAttribute("data-depth", "1")
+    expect(screen.getByTestId("dock-entry-0")).toHaveAttribute(
+      "data-kind",
+      "delegation"
+    )
+
+    render(
+      <DockedSubagentProvider canDock>
+        <DockedStackProbe />
+        <Harness>
+          <GrokOpener />
+        </Harness>
+      </DockedSubagentProvider>
+    )
+    act(() => screen.getByText("open grok").click())
+    expect(screen.queryByTestId("agent-session-viewer")).not.toBeInTheDocument()
+  })
+
+  it("pushes a grandchild when the host is inside the docked viewer", () => {
+    render(
+      <DockedSubagentProvider canDock>
+        <DockedStackProbe />
+        <SessionViewerHost>
+          <OpenerCard toolUseId="tool-1" />
+        </SessionViewerHost>
+        <DockedViewerScope>
+          <SessionViewerHost>
+            <OpenerCard toolUseId="tool-2" />
+          </SessionViewerHost>
+        </DockedViewerScope>
+      </DockedSubagentProvider>
+    )
+    act(() => screen.getByText("open tool-1").click())
+    expect(screen.getByTestId("dock-probe")).toHaveAttribute("data-depth", "1")
+    act(() => screen.getByText("open tool-2").click())
+    expect(screen.getByTestId("dock-probe")).toHaveAttribute("data-depth", "2")
+    expect(screen.getByTestId("dock-entry-0")).toHaveAttribute(
+      "data-id",
+      "tool-1"
+    )
+    expect(screen.getByTestId("dock-entry-1")).toHaveAttribute(
+      "data-id",
+      "tool-2"
+    )
+  })
+
+  it("falls back to the Drawer when docking is unavailable", () => {
+    render(
+      <DockedSubagentProvider canDock={false}>
+        <DockedStackProbe />
+        <Harness>
+          <OpenerCard toolUseId="tool-42" />
+        </Harness>
+      </DockedSubagentProvider>
+    )
+    act(() => screen.getByText("open tool-42").click())
+    expect(screen.getByTestId("delegation-viewer")).toHaveAttribute(
+      "data-conversation-id",
+      "42"
+    )
+    expect(screen.getByTestId("dock-probe")).toHaveAttribute("data-depth", "0")
+  })
+
+  it("keeps file requests in the Drawer even when docking is enabled", () => {
+    render(
+      <DockedSubagentProvider canDock>
+        <DockedStackProbe />
+        <Harness>
+          <FileOpener />
+        </Harness>
+      </DockedSubagentProvider>
+    )
+    act(() => screen.getByText("open file").click())
+    expect(screen.getByTestId("file-viewer")).toBeInTheDocument()
+    expect(screen.getByTestId("dock-probe")).toHaveAttribute("data-depth", "0")
+  })
+
+  it("docks a persisted dbChild request and otherwise opens the fallback drawer", () => {
+    const view = render(
+      <DockedSubagentProvider canDock>
+        <DockedStackProbe />
+        <Harness>
+          <DbChildOpener />
+        </Harness>
+      </DockedSubagentProvider>
+    )
+    act(() => screen.getByText("open db child").click())
+    expect(screen.getByTestId("dock-entry-0")).toHaveAttribute(
+      "data-kind",
+      "dbChild"
+    )
+    expect(screen.getByTestId("dock-entry-0")).toHaveAttribute("data-id", "77")
+    view.unmount()
+
+    render(
+      <DockedSubagentProvider canDock={false}>
+        <DockedStackProbe />
+        <Harness>
+          <DbChildOpener />
+        </Harness>
+      </DockedSubagentProvider>
+    )
+    act(() => screen.getByText("open db child").click())
+    expect(screen.getByTestId("delegation-viewer")).toHaveAttribute(
+      "data-conversation-id",
+      "77"
+    )
   })
 })

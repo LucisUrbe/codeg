@@ -24,11 +24,13 @@ import { MessageNavScrollContext } from "@/components/message/message-nav-scroll
 import { ScrollArea } from "@/components/ui/scroll-area"
 import type { TabItem } from "@/stores/tab-store"
 import { useAuxPanelContext } from "@/contexts/aux-panel-context"
+import { useOptionalDockedSubagentContext } from "@/contexts/docked-subagent-context"
 import {
   SessionDetailsInsights,
   type SessionDetailsAskTarget,
 } from "./session-details-insights"
 import { SESSION_DETAILS_COLUMN } from "./session-details-layout"
+import { DockedSubagentTranscriptView } from "./docked-subagent-transcript"
 
 /**
  * The aux-panel "Session Details" tab. Shows the active conversation's identity
@@ -116,6 +118,21 @@ export function SessionDetailsTab() {
     runtimeDetails,
     conversations
   )
+  const docked = useOptionalDockedSubagentContext()
+  const dockedEntry = active && docked?.canDock ? docked.activeEntry : null
+
+  if (dockedEntry && docked) {
+    return (
+      <DockedSubagentTranscriptView
+        entry={dockedEntry}
+        stackLength={docked.stack.length}
+        onBack={() =>
+          docked.stack.length > 1 ? docked.pop() : docked.backToList()
+        }
+        onClose={docked.close}
+      />
+    )
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">

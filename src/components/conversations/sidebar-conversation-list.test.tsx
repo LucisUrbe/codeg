@@ -43,6 +43,14 @@ import {
   resetFolderTabsStore,
   useFolderTabsStore,
 } from "@/stores/folder-tabs-store"
+import {
+  resetSubsessionTreeStore,
+  useSubsessionTreeStore,
+} from "@/stores/subsession-tree-store"
+import {
+  DockedSubagentProvider,
+  useDockedSubagentContext,
+} from "@/contexts/docked-subagent-context"
 
 // ── Probes ────────────────────────────────────────────────────────────────
 // AgentIcon renders once per card body → counts card re-renders. The Folder /
@@ -94,7 +102,7 @@ const stableWorkspaceFns = vi.hoisted(() => ({
 }))
 
 const stableTabFns = vi.hoisted(() => ({
-  openTab: () => {},
+  openTab: vi.fn(),
   closeConversationTab: () => {},
   closeTabsByFolder: () => {},
   openNewConversationTab: () => {},
@@ -256,22 +264,23 @@ vi.mock("@/contexts/active-folder-context", () => ({
   useActiveFolder: () => ({ activeFolder: null }),
 }))
 
-vi.mock("@/contexts/tab-context", () => ({
-  useTabActions: () => stableTabFns,
-  useTabStore: (
-    selector: (s: {
-      activeTabId: string | null
-      tabs: Array<Record<string, unknown>>
-    }) => unknown
-  ) =>
-    selector({
-      activeTabId: store.activeTabId,
-      // Fresh array + fresh objects every render → worst-case churn, exactly
-      // what the list's reuseSelected/reuseSet must absorb to keep folders
-      // memoized.
-      tabs: store.tabSpec.map((t) => ({ ...t })),
-    }),
-}))
+vi.mock("@/contexts/tab-context", () => {
+  const snapshot = () => ({
+    activeTabId: store.activeTabId,
+    rawTabs: store.tabSpec.map((t) => ({ ...t, kind: "conversation" })),
+    // Fresh array + fresh objects every render → worst-case churn, exactly
+    // what the list's reuseSelected/reuseSet must absorb to keep folders
+    // memoized.
+    tabs: store.tabSpec.map((t) => ({ ...t })),
+  })
+  const useTabStore = (selector: (s: ReturnType<typeof snapshot>) => unknown) =>
+    selector(snapshot())
+  Object.assign(useTabStore, { getState: snapshot })
+  return {
+    useTabActions: () => stableTabFns,
+    useTabStore,
+  }
+})
 vi.mock("@/contexts/workbench-route-context", () => {
   // Stable singleton — the real provider memoizes these (useCallback([])), so a
   // fresh object per render would break the list's callback-identity memoization
@@ -323,13 +332,14 @@ vi.mock("@/lib/api", async (importOriginal) => {
       subsessionApi.listChildConversations(id),
   }
 })
-// The sub-session realtime sync hook reaches @/lib/platform (transport), which
-// these tests don't load; stub it and capture its reconnect callback so the
-// list's failed-parent recovery can be exercised here (the hook itself has its
-// own unit tests).
-vi.mock("@/hooks/use-subsession-sync", () => ({
-  useSubsessionSync: (params: { onReconnected?: () => void }) => {
-    subsessionSyncCtl.onReconnected = params.onReconnected ?? null
+// The sub-session realtime sync bridge reaches @/lib/platform (transport),
+// which these tests don't load; stub it and capture its reconnect callback so
+// the list's failed-parent recovery can be exercised here (the bridge itself
+// has its own unit tests).
+vi.mock("@/hooks/use-subsession-tree-sync", () => ({
+  useSubsessionTreeSync: () => {
+    subsessionSyncCtl.onReconnected = () =>
+      useSubsessionTreeStore.getState().handleReconnect()
   },
 }))
 vi.mock("@/components/shared/directory-browser-dialog", () => ({
@@ -419,6 +429,8 @@ function tree() {
 // describe's own beforeEach seeds its folders/conversations fixture on top.
 beforeEach(() => {
   harness.sectionOrder = undefined
+  stableTabFns.openTab.mockReset()
+  resetSubsessionTreeStore()
   resetAppWorkspaceStore()
   useAppWorkspaceStore.setState({
     conversationsLoading: false,
@@ -2616,6 +2628,7 @@ describe("SidebarConversationList — sub-session loading and auto-expand", () =
   afterEach(() => {
     localStorage.clear()
     subsessionSyncCtl.onReconnected = null
+    resetSubsessionTreeStore()
   })
 
   it("shows an inline error row without retrying in a loop when loading children fails", async () => {
@@ -2791,5 +2804,213 @@ describe("SidebarConversationList — sub-session loading and auto-expand", () =
     expect(expandButton(1)).not.toBeNull()
     expect(collapseButton(1)).toBeNull()
     expect(subsessionApi.listChildConversations).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("SidebarConversationList — docked delegate clicks", () => {
+  const card = (id: number, agentType = "claude_code") =>
+    document.querySelector(
+      `[data-conv-key="${agentType}:${id}"]`
+    ) as HTMLElement | null
+  const expandButton = (id: number) =>
+    card(id)?.querySelector(
+      'button[aria-label="Expand sub-conversations"]'
+    ) as HTMLButtonElement | null
+  const seedActive = (id: number) => {
+    store.activeTabId = `tab-${id}`
+    store.tabSpec = [
+      {
+        id: `tab-${id}`,
+        conversationId: id,
+        agentType: "claude_code",
+        folderId: 1,
+        title: `conv-${id}`,
+        isPinned: false,
+      },
+    ]
+  }
+
+  function DockProbe() {
+    const docked = useDockedSubagentContext()
+    const entry = docked.activeEntry
+    return (
+      <span
+        data-testid="dock-probe"
+        data-kind={entry?.kind ?? "none"}
+        data-id={
+          entry?.kind === "dbChild"
+            ? String(entry.conversationId)
+            : entry?.kind === "delegation"
+              ? entry.source.parentToolUseId
+              : entry?.kind === "agentSession"
+                ? entry.sessionId
+                : ""
+        }
+        data-stack={docked.stack.length}
+      />
+    )
+  }
+
+  function dockedTree(canDock = true) {
+    return (
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <DockedSubagentProvider canDock={canDock}>
+          <Harness />
+          <DockProbe />
+        </DockedSubagentProvider>
+      </NextIntlClientProvider>
+    )
+  }
+
+  const folderList = () => {
+    const folders = [folder(1, "Folder 1")]
+    useAppWorkspaceStore.setState({
+      folders,
+      allFolders: folders,
+      conversations: [conv(1, 1, { child_count: 2 })],
+    })
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    subsessionApi.listChildConversations.mockReset()
+    subsessionSyncCtl.onReconnected = null
+    store.activeTabId = null
+    store.tabSpec = []
+    folderList()
+  })
+
+  afterEach(() => {
+    localStorage.clear()
+    subsessionSyncCtl.onReconnected = null
+    resetSubsessionTreeStore()
+  })
+
+  async function expandAndGetChild(child: DbConversationSummary) {
+    subsessionApi.listChildConversations.mockResolvedValue([child])
+    render(dockedTree())
+    fireEvent.click(expandButton(1)!)
+    await waitFor(() => expect(card(child.id)).not.toBeNull())
+    expect(useSubsessionTreeStore.getState().childrenByParent.get(1)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: child.id })])
+    )
+  }
+
+  it("single-click on a delegate child opens it docked when its parent is active", async () => {
+    seedActive(1)
+    const child = conv(2, 1, {
+      parent_id: 1,
+      kind: "delegate",
+      title: "Sub task",
+    })
+    await expandAndGetChild(child)
+    fireEvent.click(card(2)!.querySelector("button")!)
+    expect(stableTabFns.openTab).not.toHaveBeenCalled()
+    expect(screen.getByTestId("dock-probe")).toHaveAttribute(
+      "data-kind",
+      "dbChild"
+    )
+    expect(screen.getByTestId("dock-probe")).toHaveAttribute("data-id", "2")
+    expect(screen.getByTestId("dock-probe")).toHaveAttribute("data-stack", "1")
+  })
+
+  it("double-click still opens the delegate child as a regular tab", async () => {
+    seedActive(1)
+    const child = conv(2, 1, {
+      parent_id: 1,
+      kind: "delegate",
+      title: "Sub task",
+    })
+    await expandAndGetChild(child)
+    fireEvent.doubleClick(card(2)!.querySelector("button")!)
+    expect(stableTabFns.openTab).toHaveBeenCalledWith(1, 2, "claude_code", true)
+    expect(screen.getByTestId("dock-probe")).toHaveAttribute(
+      "data-kind",
+      "none"
+    )
+  })
+
+  it("opens the parent tab first and docks the child scoped to it when the parent is not active", async () => {
+    seedActive(9)
+    useAppWorkspaceStore.setState({
+      conversations: [conv(1, 1, { child_count: 1 }), conv(9, 1)],
+    })
+    stableTabFns.openTab.mockImplementationOnce(
+      (folderId: number, id: number, agentType: string) => {
+        store.activeTabId = `tab-${id}`
+        store.tabSpec = [
+          {
+            id: `tab-${id}`,
+            conversationId: id,
+            agentType,
+            folderId,
+            title: `conv-${id}`,
+            isPinned: false,
+          },
+        ]
+      }
+    )
+    const child = conv(2, 1, {
+      parent_id: 1,
+      kind: "delegate",
+      title: "Sub task",
+    })
+    await expandAndGetChild(child)
+    fireEvent.click(card(2)!.querySelector("button")!)
+    expect(stableTabFns.openTab).toHaveBeenCalledWith(
+      1,
+      1,
+      "claude_code",
+      false
+    )
+    expect(screen.getByTestId("dock-probe")).toHaveAttribute(
+      "data-kind",
+      "dbChild"
+    )
+    expect(screen.getByTestId("dock-probe")).toHaveAttribute("data-id", "2")
+  })
+
+  it("keeps opening delegate children as tabs when docking is unavailable", async () => {
+    seedActive(1)
+    const child = conv(2, 1, {
+      parent_id: 1,
+      kind: "delegate",
+      title: "Sub task",
+    })
+    subsessionApi.listChildConversations.mockResolvedValue([child])
+    render(dockedTree(false))
+    fireEvent.click(expandButton(1)!)
+    await waitFor(() => expect(card(2)).not.toBeNull())
+    fireEvent.click(card(2)!.querySelector("button")!)
+    expect(stableTabFns.openTab).toHaveBeenCalledWith(
+      1,
+      2,
+      "claude_code",
+      false
+    )
+    expect(screen.getByTestId("dock-probe")).toHaveAttribute(
+      "data-kind",
+      "none"
+    )
+  })
+
+  it("keeps ask and check children on their existing tab click behavior", async () => {
+    seedActive(1)
+    const ask = conv(3, 1, { parent_id: 1, kind: "ask", title: "Ask child" })
+    subsessionApi.listChildConversations.mockResolvedValue([ask])
+    render(dockedTree())
+    fireEvent.click(expandButton(1)!)
+    await waitFor(() => expect(card(3)).not.toBeNull())
+    fireEvent.click(card(3)!.querySelector("button")!)
+    expect(stableTabFns.openTab).toHaveBeenCalledWith(
+      1,
+      3,
+      "claude_code",
+      false
+    )
+    expect(screen.getByTestId("dock-probe")).toHaveAttribute(
+      "data-kind",
+      "none"
+    )
   })
 })

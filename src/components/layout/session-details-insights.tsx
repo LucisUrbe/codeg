@@ -1,9 +1,16 @@
 "use client"
 
-import { useCallback, useEffect, useState, type ReactNode } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react"
 import { useTranslations } from "next-intl"
 import { toast } from "sonner"
 import {
+  Bot,
   Check,
   ChevronDown,
   ListChecks,
@@ -19,11 +26,32 @@ import { AgentIcon } from "@/components/agent-icon"
 import { ConversationStatusDot } from "@/components/conversations/conversation-status-dot"
 import { useDetachAskConversation } from "@/components/conversations/use-detach-ask-conversation"
 import { MessageNavList } from "@/components/message/conversation-message-nav"
-import { useIdentityAssistant } from "@/components/message/delegation-identity"
+import {
+  useIdentityAssistant,
+  DelegationIdentityAvatar,
+} from "@/components/message/delegation-identity"
 import { BotAvatar } from "@/components/personal-agent/bot-avatar"
 import { getPriorityKey, getStatusKey } from "@/components/message/plan-card"
 import { SelectionAskComposer } from "@/components/message/selection-ask-composer"
 import { SessionViewerHost } from "@/components/message/session-viewer-host"
+import { useSessionViewerHost } from "@/components/message/session-viewer-host-context"
+import { DelegationStatusWord } from "@/components/message/delegation-status-badge"
+import type {
+  AgentSessionRequest,
+  DbChildRequest,
+} from "@/components/message/session-viewer-host-context"
+import {
+  useOptionalDockedSubagentContext,
+  type DockedSubagentEntry,
+} from "@/contexts/docked-subagent-context"
+import { useOptionalDelegation } from "@/contexts/delegation-context"
+import { useSubsessionTreeSync } from "@/hooks/use-subsession-tree-sync"
+import {
+  useDelegationCardModel,
+  type DelegationCardSource,
+} from "@/hooks/use-delegation-card-model"
+import { parseDelegationMeta, parseToolOutput } from "@/lib/delegation-card"
+import { getAgentLabel } from "@/lib/custom-agents"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -51,6 +79,7 @@ import { useOptionalWorkspaceActions } from "@/contexts/workspace-context"
 import { SESSION_DETAILS_GUTTER } from "./session-details-layout"
 import { useAppWorkspaceStore } from "@/stores/app-workspace-store"
 import { useAskConversationDrawerStore } from "@/stores/ask-conversation-drawer-store"
+import { useSubsessionTreeStore } from "@/stores/subsession-tree-store"
 import {
   demandTranscriptNav,
   useTranscriptInsightsPart,
@@ -123,6 +152,11 @@ export function SessionDetailsInsights({
       <LinkedConversationsSection
         kind="check"
         parentConversationId={dbConversationId}
+      />
+      <SubAgentsSection
+        conversationId={conversationId}
+        dbConversationId={dbConversationId}
+        active={active}
       />
       <MessageNavSection conversationId={conversationId} active={active} />
     </SessionViewerHost>
@@ -656,6 +690,502 @@ function LinkedRowAssistantAvatar({
       name={assistant?.name ?? conversation.assistant_name ?? ""}
       size={16}
     />
+  )
+}
+
+interface DbChildSubAgentItem {
+  key: string
+  kind: "dbChild"
+  child: DbConversationSummary
+  source: DelegationCardSource | null
+  entry: DbChildRequest
+}
+
+interface DelegationSubAgentItem {
+  key: string
+  kind: "delegation"
+  source: DelegationCardSource
+  entry: Extract<DockedSubagentEntry, { kind: "delegation" }>
+}
+
+interface NativeSubAgentItem {
+  key: string
+  kind: "agentSession"
+  session: AgentSessionRequest
+  entry: Extract<DockedSubagentEntry, { kind: "agentSession" }>
+}
+
+type SubAgentItem =
+  | DbChildSubAgentItem
+  | DelegationSubAgentItem
+  | NativeSubAgentItem
+
+/** Static identity resolution for matching a delegation source to its DB child.
+ *  Only real identity fields (the parent tool-use id, live binding's child id,
+ *  broker meta or ack output child id) are consulted — never title/text/model. */
+function delegationChildIdOf(
+  source: DelegationCardSource,
+  bindings: ReturnType<typeof useOptionalDelegation>
+): number | null {
+  const direct = bindings?.findByParentToolUseId(source.parentToolUseId)
+  const meta = parseDelegationMeta(source.meta)
+  const output =
+    parseToolOutput(source.output ?? null, false) ??
+    (source.errorText ? parseToolOutput(source.errorText, true) : null)
+  return (
+    direct?.childConversationId ??
+    meta?.childConversationId ??
+    output?.childConversationId ??
+    null
+  )
+}
+
+function sourceMatchesChild(
+  source: DelegationCardSource,
+  child: DbConversationSummary,
+  bindings: ReturnType<typeof useOptionalDelegation>
+): boolean {
+  if (
+    child.parent_tool_use_id != null &&
+    child.parent_tool_use_id === source.parentToolUseId
+  ) {
+    return true
+  }
+  return delegationChildIdOf(source, bindings) === child.id
+}
+
+function makeDbChildEntry(
+  child: DbConversationSummary,
+  source: DelegationCardSource | null,
+  parentConversationId: number
+): DbChildRequest {
+  return {
+    kind: "dbChild",
+    conversationId: child.id,
+    parentConversationId: child.parent_id ?? parentConversationId,
+    agentType: child.agent_type,
+    title: child.title,
+    assistantId: child.assistant_id ?? null,
+    assistantName: child.assistant_name ?? null,
+    botUid: child.bot_uid ?? null,
+    parentToolUseId:
+      source?.parentToolUseId ?? child.parent_tool_use_id ?? null,
+    delegationCallId: child.delegation_call_id ?? null,
+  }
+}
+
+function flattenNavSubAgents(
+  entries: readonly { subAgents: readonly DelegationCardSource[] }[]
+): DelegationCardSource[] {
+  const byId = new Map<string, DelegationCardSource>()
+  for (const entry of entries) {
+    for (const source of entry.subAgents) {
+      byId.set(source.parentToolUseId, source)
+    }
+  }
+  return byId.size > 0 ? [...byId.values()] : []
+}
+
+/**
+ * Sub-agents the active conversation started: the durable directory of direct
+ * `delegate` DB children, enriched/supplemented by live delegation sources
+ * from the transcript insights (pending delegations not yet persisted, live
+ * status/task), plus verified native harness sessions with real session ids.
+ * Strictly deduplicated by real identity — DB conversation id or parent
+ * tool-use id for Codeg delegations, `${agentType}:${sessionId}` for native.
+ */
+function SubAgentsSection({
+  conversationId,
+  dbConversationId,
+  active,
+}: {
+  conversationId: number | null
+  dbConversationId: number | null
+  active: boolean
+}) {
+  const t = useTranslations("Folder.subAgents")
+  const [open, setOpen] = useSessionDetailsSectionOpen("subAgents")
+  const viewerHost = useSessionViewerHost()
+  const docked = useOptionalDockedSubagentContext()
+  const bindings = useOptionalDelegation()
+  const childrenByParent = useSubsessionTreeStore((s) => s.childrenByParent)
+  const childrenLoading = useSubsessionTreeStore((s) => s.childrenLoading)
+  const childrenFailed = useSubsessionTreeStore((s) => s.childrenFailed)
+  const ensureChildrenLoaded = useSubsessionTreeStore(
+    (s) => s.ensureChildrenLoaded
+  )
+  const retryChildrenLoaded = useSubsessionTreeStore(
+    (s) => s.retryChildrenLoaded
+  )
+  useSubsessionTreeSync()
+  const published = useTranscriptInsightsPart(
+    conversationId,
+    (i) => i.subAgents ?? null
+  )
+  const fallbackNavEntries = useTranscriptInsightsPart(conversationId, (i) =>
+    i.subAgents ? null : i.nav.entries.length > 0 ? i.nav.entries : null
+  )
+
+  useEffect(() => {
+    if (!active || dbConversationId == null) return
+    void ensureChildrenLoaded(dbConversationId)
+  }, [active, dbConversationId, ensureChildrenLoaded])
+
+  const items = useMemo<SubAgentItem[]>(() => {
+    const delegations =
+      published?.delegations ??
+      (fallbackNavEntries ? flattenNavSubAgents(fallbackNavEntries) : [])
+    const nativeSessions = published?.nativeSessions ?? []
+    const loadedChildren =
+      dbConversationId != null
+        ? (childrenByParent.get(dbConversationId) ?? [])
+        : []
+    const dbChildren = loadedChildren.filter((c) => c.kind === "delegate")
+    const remaining = [...delegations]
+    const dbItems: DbChildSubAgentItem[] = []
+    const seenChildIds = new Set<number>()
+    for (const child of dbChildren) {
+      if (seenChildIds.has(child.id)) continue
+      seenChildIds.add(child.id)
+      const idx = remaining.findIndex((source) =>
+        sourceMatchesChild(source, child, bindings)
+      )
+      const source = idx >= 0 ? remaining.splice(idx, 1)[0]! : null
+      dbItems.push({
+        key: `db:${child.id}`,
+        kind: "dbChild",
+        child,
+        source,
+        entry: makeDbChildEntry(child, source, dbConversationId ?? 0),
+      })
+    }
+    const pending: DelegationSubAgentItem[] = []
+    const seenDelegationChildIds = new Set<number>()
+    for (const source of remaining) {
+      const childId = delegationChildIdOf(source, bindings)
+      if (childId != null) {
+        if (seenChildIds.has(childId) || seenDelegationChildIds.has(childId)) {
+          continue
+        }
+        seenDelegationChildIds.add(childId)
+      }
+      pending.push({
+        key: `delegation:${source.parentToolUseId}`,
+        kind: "delegation",
+        source,
+        entry: { kind: "delegation", source },
+      })
+    }
+    const native: NativeSubAgentItem[] = []
+    const seenNative = new Set<string>()
+    for (const session of nativeSessions) {
+      if (!session.sessionId) continue
+      const key = `${session.agentType}:${session.sessionId}`
+      if (seenNative.has(key)) continue
+      seenNative.add(key)
+      native.push({
+        key: `native:${key}`,
+        kind: "agentSession",
+        session,
+        entry: session,
+      })
+    }
+    return [...pending, ...dbItems, ...native]
+  }, [
+    published,
+    fallbackNavEntries,
+    dbConversationId,
+    childrenByParent,
+    bindings,
+  ])
+
+  const loading =
+    dbConversationId != null && childrenLoading.has(dbConversationId)
+  const failed =
+    dbConversationId != null && childrenFailed.has(dbConversationId)
+
+  if (items.length === 0 && !loading && !failed) return null
+
+  const handleOpen = (entry: DockedSubagentEntry) => {
+    if (viewerHost) {
+      viewerHost.open(entry)
+      return
+    }
+    if (docked?.canDock) docked.open(entry)
+  }
+
+  return (
+    <InsightsSection
+      icon={<Bot />}
+      title={t("title")}
+      summary={t("total", { count: items.length })}
+      open={open}
+      onOpenChange={setOpen}
+    >
+      {open && items.length === 0 && loading ? (
+        <p className="flex h-7 items-center gap-2 text-xs text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin" aria-hidden />
+          {t("loading")}
+        </p>
+      ) : open && items.length === 0 && failed ? (
+        <p className="flex h-7 items-center gap-2 text-xs text-muted-foreground">
+          <span>{t("loadFailed")}</span>
+          <button
+            type="button"
+            onClick={() => {
+              if (dbConversationId != null) {
+                retryChildrenLoaded(dbConversationId)
+              }
+            }}
+            className="cursor-pointer rounded-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
+            {t("retry")}
+          </button>
+        </p>
+      ) : open && items.length > 0 ? (
+        <ul className="space-y-px">
+          {items.map((item) => (
+            <li key={item.key} className="min-w-0">
+              <SubAgentListItemRow
+                item={item}
+                onOpen={() => handleOpen(item.entry)}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </InsightsSection>
+  )
+}
+
+function SubAgentListItemRow({
+  item,
+  onOpen,
+}: {
+  item: SubAgentItem
+  onOpen: () => void
+}) {
+  const bindings = useOptionalDelegation()
+  if (item.kind === "dbChild") {
+    if (item.source) {
+      return <DbChildLiveRow item={item} source={item.source} onOpen={onOpen} />
+    }
+    const binding = bindings?.findByChildConversationId(item.child.id)
+    if (binding) {
+      return (
+        <DbChildLiveRow
+          item={item}
+          source={{
+            parentToolUseId: binding.parentToolUseId,
+            taskIdHint: binding.taskId,
+          }}
+          onOpen={onOpen}
+        />
+      )
+    }
+    return <DbChildStaticRow item={item} onOpen={onOpen} />
+  }
+  if (item.kind === "delegation") {
+    return <DelegationSubAgentRow item={item} onOpen={onOpen} />
+  }
+  return <NativeSubAgentRow item={item} onOpen={onOpen} />
+}
+
+function rowClassName() {
+  return "group/subagent flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md py-1 text-start outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+}
+
+function SubAgentIconColumn({ children }: { children: ReactNode }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="flex w-5 shrink-0 items-center justify-center"
+    >
+      {children}
+    </span>
+  )
+}
+
+function SubAgentRowText({ title, meta }: { title: string; meta?: ReactNode }) {
+  return (
+    <span className="flex min-w-0 flex-1 flex-col">
+      <span
+        className="min-w-0 truncate text-[0.8125rem] text-foreground/85 transition-colors group-hover/subagent:text-primary"
+        title={title}
+      >
+        {title}
+      </span>
+      {meta ? (
+        <span className="min-w-0 truncate text-2xs text-muted-foreground">
+          {meta}
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+function DbChildStaticRow({
+  item,
+  onOpen,
+}: {
+  item: DbChildSubAgentItem
+  onOpen: () => void
+}) {
+  const t = useTranslations("Folder.subAgents")
+  const tStatus = useTranslations("Folder.statusLabels")
+  const { child } = item
+  const title = formatConversationTitle(child.title) || t("untitled")
+  const status = child.status as ConversationStatus
+  const statusLabel =
+    status in { in_progress: 1, pending_review: 1, completed: 1, cancelled: 1 }
+      ? tStatus(status)
+      : child.status
+  return (
+    <button
+      type="button"
+      title={title}
+      onClick={onOpen}
+      className={rowClassName()}
+    >
+      <SubAgentIconColumn>
+        <span className="relative flex">
+          <LinkedRowIcon conversation={child} />
+          <ConversationStatusDot
+            status={status}
+            size="sm"
+            className={cn(
+              "absolute -end-0.5 -bottom-0.5 ring-2 ring-background",
+              status === "in_progress" && "motion-safe:animate-pulse"
+            )}
+          />
+        </span>
+      </SubAgentIconColumn>
+      <SubAgentRowText
+        title={title}
+        meta={`${getAgentLabel(child.agent_type)} · ${statusLabel}`}
+      />
+    </button>
+  )
+}
+
+function DbChildLiveRow({
+  item,
+  source,
+  onOpen,
+}: {
+  item: DbChildSubAgentItem
+  source: DelegationCardSource
+  onOpen: () => void
+}) {
+  const t = useTranslations("Folder.subAgents")
+  const { child } = item
+  const model = useDelegationCardModel(source)
+  const title =
+    formatConversationTitle(child.title) || model.task || t("untitled")
+  const agentLabel = getAgentLabel(model.identity.agentType ?? child.agent_type)
+  const meta = (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <span className="truncate">{agentLabel}</span>
+      <span aria-hidden="true">·</span>
+      <DelegationStatusWord status={model.status} errorCode={model.errorCode} />
+      {model.task && model.task !== title ? (
+        <>
+          <span aria-hidden="true">·</span>
+          <span className="truncate">{model.task}</span>
+        </>
+      ) : null}
+    </span>
+  )
+  return (
+    <button
+      type="button"
+      title={title}
+      onClick={onOpen}
+      className={rowClassName()}
+    >
+      <SubAgentIconColumn>
+        <DelegationIdentityAvatar identity={model.identity} size="overlay" />
+      </SubAgentIconColumn>
+      <SubAgentRowText title={title} meta={meta} />
+    </button>
+  )
+}
+
+function DelegationSubAgentRow({
+  item,
+  onOpen,
+}: {
+  item: DelegationSubAgentItem
+  onOpen: () => void
+}) {
+  const t = useTranslations("Folder.subAgents")
+  const model = useDelegationCardModel(item.source)
+  const title = model.task || t("untitled")
+  const agentLabel = getAgentLabel(model.identity.agentType ?? "codex")
+  const meta = (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <span className="truncate">{agentLabel}</span>
+      <span aria-hidden="true">·</span>
+      <DelegationStatusWord status={model.status} errorCode={model.errorCode} />
+    </span>
+  )
+  return (
+    <button
+      type="button"
+      title={title}
+      onClick={onOpen}
+      className={rowClassName()}
+    >
+      <SubAgentIconColumn>
+        <DelegationIdentityAvatar identity={model.identity} size="overlay" />
+      </SubAgentIconColumn>
+      <SubAgentRowText title={title} meta={meta} />
+    </button>
+  )
+}
+
+function NativeSubAgentRow({
+  item,
+  onOpen,
+}: {
+  item: NativeSubAgentItem
+  onOpen: () => void
+}) {
+  const t = useTranslations("Folder.subAgents")
+  const { session } = item
+  const title = session.description || session.subagentType || t("nativeTitle")
+  const subtitle = [session.subagentType, session.description]
+    .filter((v, i, arr) => v && (i === 0 || v !== arr[0]))
+    .join(" · ")
+  const meta = (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <span className="truncate">{getAgentLabel(session.agentType)}</span>
+      {subtitle ? (
+        <>
+          <span aria-hidden="true">·</span>
+          <span className="truncate">{subtitle}</span>
+        </>
+      ) : null}
+    </span>
+  )
+  return (
+    <button
+      type="button"
+      title={title}
+      onClick={onOpen}
+      className={rowClassName()}
+    >
+      <SubAgentIconColumn>
+        <AgentIcon agentType={session.agentType} className="size-4" />
+      </SubAgentIconColumn>
+      <SubAgentRowText title={title} meta={meta} />
+      {session.live ? (
+        <Loader2
+          aria-hidden
+          className="size-3.5 shrink-0 animate-spin text-muted-foreground"
+        />
+      ) : null}
+    </button>
   )
 }
 

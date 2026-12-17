@@ -58,6 +58,7 @@ function insights(
     nav?: Partial<TranscriptInsights["nav"]>
     plan?: Partial<TranscriptInsights["plan"]>
     actions?: TranscriptInsightsActions
+    subAgents?: TranscriptInsights["subAgents"]
   } = {}
 ): TranscriptInsights {
   return {
@@ -82,6 +83,7 @@ function insights(
       ...over.plan,
     },
     actions: over.actions ?? actions,
+    ...(over.subAgents ? { subAgents: over.subAgents } : {}),
   }
 }
 
@@ -102,6 +104,50 @@ describe("mergeTranscriptInsights", () => {
   it("keeps the previous value when the new one has equal content", () => {
     const prev = insights()
     expect(mergeTranscriptInsights(prev, insights())).toBe(prev)
+  })
+
+  it("keeps sub-agent lists by identity across streaming batches", () => {
+    const native = {
+      kind: "agentSession" as const,
+      sessionId: "sess-1",
+      agentType: "grok",
+      subagentType: null,
+      description: "Explore",
+      live: true,
+    }
+    const prev = insights({
+      subAgents: { delegations: [source("tu-1")], nativeSessions: [native] },
+    })
+    const next = mergeTranscriptInsights(
+      prev,
+      insights({
+        subAgents: {
+          delegations: [source("tu-1")],
+          nativeSessions: [{ ...native }],
+        },
+      })
+    )
+    expect(next).toBe(prev)
+    expect(next.subAgents?.delegations[0]).toBe(prev.subAgents?.delegations[0])
+  })
+
+  it("publishes changed sub-agent lists without touching the other parts", () => {
+    const prev = insights({
+      subAgents: { delegations: [source("tu-1")], nativeSessions: [] },
+    })
+    const nextDelegation = source("tu-2")
+    const next = mergeTranscriptInsights(
+      prev,
+      insights({
+        subAgents: {
+          delegations: [source("tu-1"), nextDelegation],
+          nativeSessions: [],
+        },
+      })
+    )
+    expect(next.subAgents?.delegations[1]).toBe(nextDelegation)
+    expect(next.nav).toBe(prev.nav)
+    expect(next.plan).toBe(prev.plan)
   })
 
   it("keeps the navigator while its running round is the same one", () => {

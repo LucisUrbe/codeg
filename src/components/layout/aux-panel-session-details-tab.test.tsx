@@ -22,7 +22,11 @@ vi.mock("@/components/agent-icon", () => ({
 }))
 // Stats are always supplied here, so the cold-fetch path must never fire; stub
 // the API so an accidental call is inert rather than a real transport hit.
-vi.mock("@/lib/api", () => ({ getFolderConversation: vi.fn() }))
+vi.mock("@/lib/api", () => ({
+  getFolderConversation: vi.fn(),
+  listOpenedTabs: vi.fn(),
+  saveOpenedTabs: vi.fn(),
+}))
 const { copyTextToClipboard } = vi.hoisted(() => ({
   copyTextToClipboard: vi.fn(async () => true),
 }))
@@ -61,7 +65,15 @@ vi.mock("@/stores/conversation-runtime-store", () => ({
   useConversationRuntimeStore: vi.fn(),
 }))
 vi.mock("@/stores/app-workspace-store", () => ({
-  useAppWorkspaceStore: vi.fn(),
+  useAppWorkspaceStore: Object.assign(vi.fn(), {
+    getState: () => ({
+      conversations: [],
+      folders: [],
+      allFolders: [],
+      branches: new Map(),
+    }),
+    subscribe: () => () => {},
+  }),
 }))
 
 import { SessionDetailsTab } from "./aux-panel-session-details-tab"

@@ -2586,6 +2586,21 @@
       "untitled": "Verificação",
       "drawerDescription": "As verificações do agente pessoal sobre mensagens desta conversa"
     },
+    "subAgents": {
+      "title": "Subagentes",
+      "total": "{count, plural, one {# subagente} other {# subagentes}}",
+      "untitled": "Subagente",
+      "loading": "Carregando subagentes…",
+      "loadFailed": "Não foi possível carregar os subagentes",
+      "retry": "Tentar novamente",
+      "pending": "Aguardando o início do subagente…",
+      "deleted": "Este subagente não está mais disponível.",
+      "backToList": "Voltar à lista",
+      "backToParent": "Voltar ao pai",
+      "openInTab": "Abrir em aba",
+      "close": "Fechar subagente",
+      "nativeTitle": "Sessão do subagente"
+    },
     "conversationCard": {
       "untitledConversation": "Conversa sem título",
       "newConversation": "Nova conversa",

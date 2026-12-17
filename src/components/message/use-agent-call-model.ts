@@ -17,7 +17,7 @@ import type {
   AdaptedContentPart,
   AdaptedToolCallPart,
 } from "@/lib/adapters/ai-elements-adapter"
-import type { AgentToolCall, AgentType } from "@/lib/types"
+import type { AgentToolCall } from "@/lib/types"
 import { useElapsedLabel } from "@/hooks/use-elapsed-label"
 import { extractJsonField, tryParseJson } from "@/lib/activity/json"
 import {
@@ -26,6 +26,7 @@ import {
 } from "@/lib/background-agent"
 import { useRunningBackgroundAgents } from "./running-background-agents-context"
 import { useSessionViewerHost } from "./session-viewer-host-context"
+import { parseChildSessionId } from "@/lib/agent-session-source"
 
 /** Convert AgentToolCall[] to tool-call parts: the sub-agent's own steps, as
  *  its nested timeline draws them. */
@@ -145,59 +146,6 @@ function parseGrokSubagentProgress(
     progress.toolCallCount != null ||
     progress.contextUsagePct != null
     ? progress
-    : null
-}
-
-/**
- * The child's own session, when the sub-agent ran as a standalone session on
- * disk. Three agents do this, and for the same reason: the child is a full
- * session that streams its transcript to disk while none of it is forwarded
- * over ACP, so opening that session is the ONLY way to see the child's work.
- *
- * Grok, live, arrives as `meta.grokSubagentSession.childSessionId`
- * (`connection.rs::grok_subagent_meta`, re-sent on every progress tick because
- * meta is replaced wholesale); in history it comes off the parsed
- * `agent_stats.child_session_id` (`parsers/grok.rs::subagent_stats`).
- *
- * Codex needs neither, because its child's thread id IS its rollout's id and
- * the card already carries it as `agent_id` — the badge and the session key are
- * the same string. Both of its paths already write it
- * (`connection.rs::classify_codex_subagent_activity` live,
- * `parsers/codex.rs::inject_agent_id_into_input` on reload), alongside the
- * launch marker that identifies the producer.
- *
- * Google Antigravity is the third: each `invoke_subagent` child is a
- * conversation of its own beside the parent's trajectory. It names the child
- * in `meta.antigravitySubagent.childSessionId` on BOTH paths — the history
- * parser stamps the launch's `ToolUse` (`parsers/antigravity.rs`), the live
- * path the launch's completion frame (`connection.rs::antigravity_live_stamps`)
- * — rather than in `agent_stats.child_session_id`, which is read as grok's.
- *
- * The agent type is pinned per branch rather than read from the conversation:
- * the card has no conversation-level agent type of its own, and a parent's
- * child is a session of the parent's own kind in every case. A fourth producer
- * of `child_session_id` is the line to revisit.
- */
-function parseChildSessionId(
-  meta: Record<string, unknown> | null | undefined,
-  statsChildSessionId: string | null | undefined,
-  codexSubagentId: string | null
-): { sessionId: string; agentType: AgentType } | null {
-  const childOf = (key: string): string | null => {
-    const raw = meta?.[key]
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
-    const id = (raw as Record<string, unknown>).childSessionId
-    return typeof id === "string" && id.length > 0 ? id : null
-  }
-  const antigravity = childOf("antigravitySubagent")
-  if (antigravity) return { sessionId: antigravity, agentType: "antigravity" }
-  const grok = childOf("grokSubagentSession")
-  if (grok) return { sessionId: grok, agentType: "grok" }
-  if (statsChildSessionId && statsChildSessionId.length > 0) {
-    return { sessionId: statsChildSessionId, agentType: "grok" }
-  }
-  return codexSubagentId
-    ? { sessionId: codexSubagentId, agentType: "codex" }
     : null
 }
 

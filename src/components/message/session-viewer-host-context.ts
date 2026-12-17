@@ -46,6 +46,24 @@ export interface AgentSessionRequest {
   live: boolean
 }
 
+/** A persisted DB child conversation viewed directly from the directory
+ *  (sidebar sub-session row or Session Details sub-agents list). Unlike a raw
+ *  delegation source, it carries the summary fields a read-only viewer needs;
+ *  the viewer resolves a live DelegationProvider binding when one is active
+ *  and otherwise renders the persisted transcript with `connectionId = null`. */
+export interface DbChildRequest {
+  kind: "dbChild"
+  conversationId: number
+  parentConversationId: number
+  agentType: AgentType
+  title?: string | null
+  assistantId?: number | null
+  assistantName?: string | null
+  botUid?: string | null
+  parentToolUseId?: string | null
+  delegationCallId?: string | null
+}
+
 /** A file referenced in the transcript: a path exactly as it appeared in the
  *  message (absolute, `~/`, or folder-relative) plus an optional line. */
 export interface FileViewerRequest {
@@ -82,6 +100,7 @@ export interface BrowserRequest {
 export type SessionViewerRequest =
   | DelegationRequest
   | AgentSessionRequest
+  | DbChildRequest
   | FileRequest
   | BrowserRequest
 

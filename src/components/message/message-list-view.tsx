@@ -84,6 +84,8 @@ import {
   parseDelegateTaskId,
 } from "@/lib/delegation-card"
 import type { DelegationCardSource } from "@/hooks/use-delegation-card-model"
+import type { AgentSessionRequest } from "@/components/message/session-viewer-host-context"
+import { extractAgentSessionRequests } from "@/lib/agent-session-source"
 import {
   collectDelegationStatusTasks,
   createDelegationStatusIndexer,
@@ -552,6 +554,9 @@ const EMPTY_NAV_ENTRIES: MessageNavEntry[] = []
 // Stable empty reference for "the live reply has no plan".
 const EMPTY_PLAN_ENTRIES: PlanEntryInfo[] = []
 
+// Stable empty reference for verified native sub-agent sessions.
+const EMPTY_NATIVE_SESSIONS: readonly AgentSessionRequest[] = []
+
 // Stable empty references for the running list's inputs.
 const EMPTY_ASYNC_TASKS: readonly AsyncTaskRecord[] = []
 const EMPTY_BACKGROUND_TASKS: readonly BackgroundOutstandingTask[] = []
@@ -805,6 +810,66 @@ export function extractMessageDelegationSources(
         ? leading.sources
         : EMPTY_DELEGATIONS,
   }
+}
+
+// Per-group memo for verified native sub-agent sessions.
+const nativeSessionsByGroup = new WeakMap<
+  ResolvedMessageGroup,
+  readonly AgentSessionRequest[]
+>()
+
+function groupNativeAgentSessions(
+  group: ResolvedMessageGroup
+): readonly AgentSessionRequest[] {
+  let sessions = nativeSessionsByGroup.get(group)
+  if (!sessions) {
+    const extracted = extractAgentSessionRequests(group.parts)
+    sessions = extracted.length > 0 ? extracted : EMPTY_NATIVE_SESSIONS
+    nativeSessionsByGroup.set(group, sessions)
+  }
+  return sessions
+}
+
+/** Every verified native harness sub-agent session across the loaded thread,
+ *  deduped by real provider + native session id; the latest occurrence wins
+ *  for live status, keeping earlier non-null labels. */
+export function extractThreadNativeAgentSessions(
+  items: readonly ThreadRenderItem[]
+): readonly AgentSessionRequest[] {
+  const byKey = new Map<string, AgentSessionRequest>()
+  for (const item of items) {
+    if (item.kind !== "turn" || item.group.role !== "assistant") continue
+    for (const session of groupNativeAgentSessions(item.group)) {
+      const key = `${session.agentType}:${session.sessionId}`
+      const prev = byKey.get(key)
+      if (!prev) {
+        byKey.set(key, session)
+      } else {
+        byKey.set(key, {
+          ...session,
+          subagentType: session.subagentType ?? prev.subagentType,
+          description: session.description ?? prev.description,
+        })
+      }
+    }
+  }
+  return byKey.size > 0 ? [...byKey.values()] : EMPTY_NATIVE_SESSIONS
+}
+
+/** All delegation sources across the loaded thread's user-turn rounds, in
+ *  order, deduped by parent tool-use id (latest copy wins). */
+function flattenLoadedDelegations(
+  loaded: LoadedMessageSubAgents | undefined
+): DelegationCardSource[] {
+  if (!loaded) return EMPTY_DELEGATIONS
+  const byId = new Map<string, DelegationCardSource>()
+  for (const source of loaded.leading) byId.set(source.parentToolUseId, source)
+  for (const sources of loaded.byUserTurnId.values()) {
+    for (const source of sources) {
+      byId.set(source.parentToolUseId, source)
+    }
+  }
+  return byId.size > 0 ? [...byId.values()] : EMPTY_DELEGATIONS
 }
 
 /**
@@ -2449,11 +2514,15 @@ export function MessageListView({
   const earlierOutlineState = earlierOutline.state
 
   // The sub-agents each loaded message's round ran, from the same sources its
-  // delegation cards draw. Only while the rows are shown, like the rows.
+  // delegation cards draw. Computed while the Session Details insights are on
+  // so the sub-agent directory can list pending delegations even when the
+  // message navigator is collapsed; the navigator uses the same extraction.
   const loadedSubAgents = useMemo<LoadedMessageSubAgents | undefined>(
     () =>
-      navDemanded ? extractMessageDelegationSources(threadItems) : undefined,
-    [navDemanded, threadItems]
+      insightsInSidebar
+        ? extractMessageDelegationSources(threadItems)
+        : undefined,
+    [insightsInSidebar, threadItems]
   )
 
   // One entry per user message — including ones with no edits (placeholders).
@@ -2563,6 +2632,16 @@ export function MessageListView({
     () => (runningUserTurn ? { turnId: runningUserTurn.id } : null),
     [runningUserTurn]
   )
+  const subAgentsInsights = useMemo<TranscriptInsights["subAgents"] | null>(
+    () =>
+      insightsInSidebar
+        ? {
+            delegations: flattenLoadedDelegations(loadedSubAgents),
+            nativeSessions: extractThreadNativeAgentSessions(threadItems),
+          }
+        : null,
+    [insightsInSidebar, loadedSubAgents, threadItems]
+  )
   const transcriptInsights = useMemo<TranscriptInsights | null>(
     () =>
       insightsInSidebar
@@ -2577,6 +2656,7 @@ export function MessageListView({
             },
             plan: { entries: sidebarPlanEntries, streaming: replyStreaming },
             actions: insightsActions,
+            ...(subAgentsInsights ? { subAgents: subAgentsInsights } : {}),
           }
         : null,
     [
@@ -2590,6 +2670,7 @@ export function MessageListView({
       sidebarPlanEntries,
       replyStreaming,
       insightsActions,
+      subAgentsInsights,
     ]
   )
   // Published after every change; the store keeps whatever didn't change, so

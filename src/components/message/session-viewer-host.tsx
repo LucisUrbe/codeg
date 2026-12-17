@@ -31,9 +31,16 @@ import { BrowserViewerDrawer } from "@/components/browser/browser-viewer-drawer"
 import { FileViewerDrawer } from "@/components/files/file-viewer-drawer"
 import {
   SessionViewerHostContext,
+  type DbChildRequest,
   type SessionViewerHostValue,
   type SessionViewerRequest,
 } from "@/components/message/session-viewer-host-context"
+import {
+  useInsideDockedViewer,
+  useOptionalDockedSubagentContext,
+  type DockedSubagentEntry,
+} from "@/contexts/docked-subagent-context"
+import { useDbChildViewerModel } from "@/components/message/db-child-viewer-model"
 import { SubAgentSessionDialog } from "@/components/message/sub-agent-session-dialog"
 import { SubagentSessionDialog } from "@/components/message/subagent-session-dialog"
 import {
@@ -71,11 +78,33 @@ export function SessionViewerHost({
   React.useEffect(() => {
     onOpenRef.current = onOpen
   })
+  const docked = useOptionalDockedSubagentContext()
+  const insideDockedViewer = useInsideDockedViewer()
+  const dockedRef = React.useRef(docked)
+  const insideDockedRef = React.useRef(insideDockedViewer)
+  React.useEffect(() => {
+    dockedRef.current = docked
+  }, [docked])
+  React.useEffect(() => {
+    insideDockedRef.current = insideDockedViewer
+  }, [insideDockedViewer])
 
   const value = React.useMemo<SessionViewerHostValue>(
     () => ({
       open: (next) => {
         onOpenRef.current?.(next)
+        const dockedNow = dockedRef.current
+        if (
+          dockedNow?.canDock &&
+          (next.kind === "delegation" ||
+            next.kind === "agentSession" ||
+            next.kind === "dbChild")
+        ) {
+          const entry: DockedSubagentEntry = next
+          if (insideDockedRef.current) dockedNow.push(entry)
+          else dockedNow.open(entry)
+          return
+        }
         setRequest(next)
         setOpen(true)
       },
@@ -110,6 +139,14 @@ export function SessionViewerHost({
           subagentType={request.subagentType}
           description={request.description}
           live={request.live}
+        />
+      )}
+      {request?.kind === "dbChild" && (
+        <DbChildViewer
+          key={`${request.conversationId}:${request.parentToolUseId ?? ""}`}
+          request={request}
+          open={open}
+          onOpenChange={setOpen}
         />
       )}
       {request?.kind === "file" && (
@@ -166,6 +203,38 @@ function DelegationViewer({
       childConnectionId={childConnectionId}
       identity={identity}
       kickoffTask={task}
+    />
+  )
+}
+
+/** Db-child fallback drawer (narrow/non-workspace surfaces). Resolves the
+ *  active delegation binding if one exists; otherwise renders read-only
+ *  persisted history without attaching or resuming the child. */
+function DbChildViewer({
+  request,
+  open,
+  onOpenChange,
+}: {
+  request: DbChildRequest
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const { identity, childConnectionId, kickoffTask } = useDbChildViewerModel({
+    conversationId: request.conversationId,
+    parentToolUseId: request.parentToolUseId,
+    agentType: request.agentType,
+    assistantId: request.assistantId,
+    assistantName: request.assistantName,
+    botUid: request.botUid,
+  })
+  return (
+    <SubAgentSessionDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      childConversationId={request.conversationId}
+      childConnectionId={childConnectionId}
+      identity={identity}
+      kickoffTask={kickoffTask}
     />
   )
 }

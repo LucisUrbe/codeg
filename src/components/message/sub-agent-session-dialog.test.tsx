@@ -3,6 +3,7 @@ import { NextIntlClientProvider } from "next-intl"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { SubAgentSessionDialog } from "./sub-agent-session-dialog"
+import { useTabStore } from "@/stores/tab-store"
 import enMessages from "@/i18n/messages/en.json"
 import type { ConnectionState } from "@/contexts/acp-connections-context"
 
@@ -1013,6 +1014,59 @@ describe("SubAgentSessionDialog", () => {
       false,
       expect.objectContaining({ reason: "close-press" })
     )
+  })
+
+  it("does not drop a runtime session that is also open as a regular main tab", () => {
+    useTabStore.setState({
+      tabs: [
+        {
+          id: "tab-99",
+          kind: "conversation",
+          folderId: 1,
+          conversationId: 99,
+          agentType: "codex",
+          title: "Child open in tab",
+          isPinned: true,
+        },
+      ],
+    })
+    const { unmount } = renderWithIntl(
+      <SubAgentSessionDialog
+        open
+        onOpenChange={() => {}}
+        childConversationId={99}
+        childConnectionId="c1"
+        identity={{
+          agentType: "codex",
+          assistantId: null,
+          assistantName: null,
+          botUid: null,
+        }}
+      />
+    )
+    unmount()
+    expect(mockRemoveConversation).not.toHaveBeenCalled()
+    useTabStore.setState({ tabs: [] })
+  })
+
+  it("still clears a runtime session that is not open in any main tab", () => {
+    useTabStore.setState({ tabs: [] })
+    const { unmount } = renderWithIntl(
+      <SubAgentSessionDialog
+        open
+        onOpenChange={() => {}}
+        childConversationId={99}
+        childConnectionId="c1"
+        identity={{
+          agentType: "codex",
+          assistantId: null,
+          assistantName: null,
+          botUid: null,
+        }}
+      />
+    )
+    unmount()
+    expect(mockRemoveConversation).toHaveBeenCalledWith(99)
   })
 
   it("closes on a browser back instead of letting it leave the page", async () => {

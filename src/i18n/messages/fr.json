@@ -2586,6 +2586,21 @@
       "untitled": "Vérification",
       "drawerDescription": "Les vérifications de l’agent personnel sur des messages de cette conversation"
     },
+    "subAgents": {
+      "title": "Sous-agents",
+      "total": "{count, plural, one {# sous-agent} other {# sous-agents}}",
+      "untitled": "Sous-agent",
+      "loading": "Chargement des sous-agents…",
+      "loadFailed": "Impossible de charger les sous-agents",
+      "retry": "Réessayer",
+      "pending": "En attente du démarrage du sous-agent…",
+      "deleted": "Ce sous-agent n'est plus disponible.",
+      "backToList": "Retour à la liste",
+      "backToParent": "Retour au parent",
+      "openInTab": "Ouvrir dans un onglet",
+      "close": "Fermer le sous-agent",
+      "nativeTitle": "Session du sous-agent"
+    },
     "conversationCard": {
       "untitledConversation": "Conversation sans titre",
       "newConversation": "Nouvelle conversation",

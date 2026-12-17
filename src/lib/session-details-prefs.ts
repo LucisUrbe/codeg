@@ -20,6 +20,7 @@ export type SessionDetailsSection =
   | "plan"
   | "askConversations"
   | "checkConversations"
+  | "subAgents"
   | "messageNav"
 
 const KEY_PREFIX = "workspace:session-details:"

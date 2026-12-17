@@ -2586,6 +2586,21 @@
       "untitled": "核查",
       "drawerDescription": "个人助手核查此会话中消息的过程"
     },
+    "subAgents": {
+      "title": "子智能体",
+      "total": "共 {count} 个",
+      "untitled": "子智能体",
+      "loading": "正在加载子智能体…",
+      "loadFailed": "加载子智能体失败",
+      "retry": "重试",
+      "pending": "等待子智能体启动…",
+      "deleted": "该子智能体已不可用。",
+      "backToList": "返回列表",
+      "backToParent": "返回上一级",
+      "openInTab": "作为标签页打开",
+      "close": "关闭子智能体",
+      "nativeTitle": "子智能体会话"
+    },
     "conversationCard": {
       "untitledConversation": "未命名会话",
       "newConversation": "新建会话",

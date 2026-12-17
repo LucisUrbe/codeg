@@ -70,7 +70,6 @@ import {
   updateFolderAlias,
   updateFolderDefaultAgent,
   deleteConversation,
-  listChildConversations,
 } from "@/lib/api"
 import { isDesktop, revealItemInDir } from "@/lib/platform"
 import type {
@@ -137,7 +136,6 @@ import {
   groupByFolderWithReuse,
   headerIndexForFolder,
   localDayStart,
-  mergeChildrenById,
   nextHeaderAfter,
   pointerYToTargetIndex,
   RECENT_PAGE_SIZE,
@@ -155,7 +153,12 @@ import {
   type SidebarRow,
 } from "./sidebar-conversation-grouping"
 import { useRemoteWorkspaceConnections } from "@/hooks/use-remote-workspace-connections"
-import { useSubsessionSync } from "@/hooks/use-subsession-sync"
+import { useSubsessionTreeSync } from "@/hooks/use-subsession-tree-sync"
+import {
+  useOptionalDockedSubagentContext,
+  type DockedSubagentEntry,
+} from "@/contexts/docked-subagent-context"
+import { useSubsessionTreeStore } from "@/stores/subsession-tree-store"
 import { useConversationAttentionIndex } from "@/hooks/use-conversation-attention"
 import { SidebarSectionHeader } from "./sidebar-section-header"
 import {
@@ -1163,6 +1166,9 @@ export function SidebarConversationList({
   }, [tabs, activeTabId])
   /* eslint-enable react-hooks/refs */
 
+  const docked = useOptionalDockedSubagentContext()
+  const dockedRef = useRef(docked)
+
   const openTabKeysRef = useRef<Set<string>>(new Set())
   /* eslint-disable react-hooks/refs -- render-time identity cache: reuses the previous value when equal so memoised children skip work */
   const openTabKeys = useMemo(() => {
@@ -1267,66 +1273,19 @@ export function SidebarConversationList({
   // Parents the user explicitly collapsed this session: the conservative
   // first-live-child auto-expand must never re-open them.
   const manuallyCollapsedRef = useRef<Set<number>>(new Set())
-  const [childrenByParent, setChildrenByParent] = useState<
-    Map<number, DbConversationSummary[]>
-  >(() => new Map())
-  // Synced in the layout effect next to the other snapshot refs below.
-  const childrenByParentRef = useRef(childrenByParent)
-  const childrenInFlightRef = useRef<Set<number>>(new Set())
-  // In-flight parent fetches → drives the loading spinner. A placeholder empty
-  // array is written into `childrenByParent` before the fetch so concurrent child
-  // upserts buffer into it (closing the lost-update race); `childrenLoading` then
-  // distinguishes "still fetching" from a settled-empty (stale-count) subtree.
-  const [childrenLoading, setChildrenLoading] = useState<Set<number>>(
-    () => new Set()
+  const childrenByParent = useSubsessionTreeStore((s) => s.childrenByParent)
+  const childrenLoading = useSubsessionTreeStore((s) => s.childrenLoading)
+  const childrenFailed = useSubsessionTreeStore((s) => s.childrenFailed)
+  const ensureChildrenLoaded = useSubsessionTreeStore(
+    (s) => s.ensureChildrenLoaded
   )
-  // Parents whose child fetch failed. Kept out of `childrenByParent` (never a
-  // fake cached empty result) so the restore-time effect does not retry in a
-  // loop; the inline error row and re-expanding give the user a retry path.
-  const [childrenFailed, setChildrenFailed] = useState<Set<number>>(
-    () => new Set()
+  const retryChildrenLoaded = useSubsessionTreeStore(
+    (s) => s.retryChildrenLoaded
   )
-  const childrenFailedRef = useRef(childrenFailed)
-  // Tombstones for soft-deleted child ids (FIFO-bounded in the sync hook) so a
-  // stale fetch snapshot or out-of-order upsert can't resurrect a deleted child —
-  // the child-cache analog of the context's root deletion guard.
-  const deletedChildIdsRef = useRef<Set<number>>(new Set())
-  // Ids an upsert has shown as roots (FIFO-bounded in the sync hook): a root
-  // never becomes a child, so a stale fetch snapshot can't nest one back (an ask
-  // conversation converted while the fetch was in flight).
-  const rootIdsRef = useRef<Set<number>>(new Set())
-
-  // Clear failed-load markers so expanded parents can retry. Stable callbacks:
-  // the toggle prop handed to every card must not churn on state changes.
-  const clearChildrenFailed = useCallback((id: number) => {
-    if (childrenFailedRef.current.has(id)) {
-      const nextRef = new Set(childrenFailedRef.current)
-      nextRef.delete(id)
-      childrenFailedRef.current = nextRef
-    }
-    setChildrenFailed((prev) => {
-      if (!prev.has(id)) return prev
-      const next = new Set(prev)
-      next.delete(id)
-      return next
-    })
-  }, [])
-  const clearAllChildrenFailed = useCallback(() => {
-    if (childrenFailedRef.current.size > 0) {
-      childrenFailedRef.current = new Set()
-    }
-    setChildrenFailed((prev) => (prev.size === 0 ? prev : new Set()))
-  }, [])
-
-  // Keep the lazily-loaded sub-session cache live in real time: route child
-  // upsert/status/deleted events into `childrenByParent` (roots stay with the
-  // AppWorkspace context). child_count converges via backend parent re-emits.
-  useSubsessionSync({
-    setChildrenByParent,
-    deletedChildIdsRef,
-    rootIdsRef,
-    onReconnected: clearAllChildrenFailed,
-  })
+  const clearChildrenFailed = useSubsessionTreeStore(
+    (s) => s.clearChildrenFailed
+  )
+  useSubsessionTreeSync()
   const [removeConfirm, setRemoveConfirm] = useState<{
     folderId: number
     folderName: string
@@ -1959,8 +1918,7 @@ export function SidebarConversationList({
   // effect declared further down (layout effects run in declaration order) —
   // so syncing them here, before paint, is as fresh as a render-time write.
   useIsomorphicLayoutEffect(() => {
-    childrenByParentRef.current = childrenByParent
-    childrenFailedRef.current = childrenFailed
+    dockedRef.current = docked
     conversationExpandedRef.current = conversationExpanded
     draggingRef.current = dragging
     rowsRef.current = rows
@@ -2163,95 +2121,6 @@ export function SidebarConversationList({
     })
   }, [])
 
-  // Lazily fetch a conversation's direct delegation children into the cache.
-  // Deduped against both the cache and in-flight requests so a re-toggle or the
-  // restore-time guard below can call it freely (idempotent, StrictMode-safe).
-  const ensureChildrenLoaded = useCallback(async (id: number) => {
-    if (childrenFailedRef.current.has(id)) return
-    if (childrenByParentRef.current.has(id)) return
-    if (childrenInFlightRef.current.has(id)) return
-    childrenInFlightRef.current.add(id)
-    // Placeholder BEFORE the fetch: `childrenByParent` is the only routing
-    // surface for live child upserts, so a concurrent upsert buffers into this
-    // entry instead of being dropped, and the fetch merges them — closing the
-    // lost-update race. `childrenLoading` keeps the spinner up while empty.
-    setChildrenByParent((prev) => {
-      if (prev.has(id)) return prev
-      const next = new Map(prev)
-      next.set(id, [])
-      return next
-    })
-    setChildrenLoading((prev) => {
-      if (prev.has(id)) return prev
-      const next = new Set(prev)
-      next.add(id)
-      return next
-    })
-    try {
-      const fetched = await listChildConversations(id)
-      setChildrenByParent((prev) => {
-        // Drop any child tombstoned while the fetch was in flight — a stale
-        // snapshot can still contain a since-deleted child (list_children
-        // queried before the soft-delete committed) — then merge the snapshot
-        // with live events buffered mid-flight (events win by id) so a child
-        // created after the query isn't lost.
-        // Likewise a child that became a root while the fetch was in flight
-        // (an ask conversation converted into an ordinary one): the stale
-        // snapshot must not nest it back. Known as a root either from its
-        // `parent_id`-less upsert or from the root list — a refresh after a
-        // reconnect carries it when the upsert itself was missed.
-        const tomb = deletedChildIdsRef.current
-        const seenRoots = rootIdsRef.current
-        const listedRoots = new Set(
-          fetched.length > 0
-            ? useAppWorkspaceStore.getState().conversations.map((c) => c.id)
-            : []
-        )
-        const liveFetched = fetched.filter(
-          (c) =>
-            !tomb.has(c.id) && !seenRoots.has(c.id) && !listedRoots.has(c.id)
-        )
-        const buffered = prev.get(id)
-        const merged =
-          buffered && buffered.length > 0
-            ? mergeChildrenById(liveFetched, buffered)
-            : liveFetched
-        const next = new Map(prev)
-        next.set(id, merged)
-        return next
-      })
-    } catch {
-      // Remember the failure so the restore-time effect stops retrying this
-      // parent in a loop; the inline error row / re-expand / reconnect clear it.
-      const nextFailedRef = new Set(childrenFailedRef.current)
-      nextFailedRef.add(id)
-      childrenFailedRef.current = nextFailedRef
-      setChildrenFailed((prev) => {
-        if (prev.has(id)) return prev
-        const next = new Set(prev)
-        next.add(id)
-        return next
-      })
-      // Roll back the placeholder so a later toggle retries — unless live events
-      // already populated it, in which case keep them.
-      setChildrenByParent((prev) => {
-        const cur = prev.get(id)
-        if (cur && cur.length > 0) return prev
-        const next = new Map(prev)
-        next.delete(id)
-        return next
-      })
-    } finally {
-      childrenInFlightRef.current.delete(id)
-      setChildrenLoading((prev) => {
-        if (!prev.has(id)) return prev
-        const next = new Set(prev)
-        next.delete(id)
-        return next
-      })
-    }
-  }, [])
-
   // Expand a conversation's sub-session subtree (used by the explicit toggle
   // and the conservative first-live-child auto-expand). Expanding kicks off a
   // lazy fetch; the Set identity changes so `rows` rebuilds, but the per-card
@@ -2267,14 +2136,6 @@ export function SidebarConversationList({
         saveConversationExpanded([...next])
         return next
       })
-      void ensureChildrenLoaded(id)
-    },
-    [clearChildrenFailed, ensureChildrenLoaded]
-  )
-
-  const retryChildrenLoaded = useCallback(
-    (id: number) => {
-      clearChildrenFailed(id)
       void ensureChildrenLoaded(id)
     },
     [clearChildrenFailed, ensureChildrenLoaded]
@@ -2320,8 +2181,7 @@ export function SidebarConversationList({
         c.child_count > 0 &&
         conversationExpanded.has(c.id) &&
         !childrenFailed.has(c.id) &&
-        !childrenByParentRef.current.has(c.id) &&
-        !childrenInFlightRef.current.has(c.id)
+        !useSubsessionTreeStore.getState().childrenByParent.has(c.id)
       ) {
         void ensureChildrenLoaded(c.id)
       }
@@ -2541,6 +2401,82 @@ export function SidebarConversationList({
   // for the card `memo` actually bailing out (see Phase 1 of the perf plan).
   const handleSelect = useCallback(
     (id: number, agentType: string, folderId: number) => {
+      const docking = dockedRef.current
+      if (docking?.canDock) {
+        const tree = useSubsessionTreeStore.getState()
+        const findSummary = (
+          cid: number
+        ): DbConversationSummary | undefined => {
+          for (const kids of tree.childrenByParent.values()) {
+            const found = kids.find((c) => c.id === cid)
+            if (found) return found
+          }
+          return useAppWorkspaceStore
+            .getState()
+            .conversations.find((c) => c.id === cid)
+        }
+        const summary = findSummary(id)
+        if (
+          summary &&
+          summary.parent_id != null &&
+          summary.kind === "delegate"
+        ) {
+          const parentId = summary.parent_id
+          const tabState = useTabStore.getState()
+          const activeTab = tabState.rawTabs.find(
+            (tab) => tab.id === tabState.activeTabId
+          )
+          const activeConvId =
+            activeTab?.conversationId ??
+            activeTab?.runtimeConversationId ??
+            null
+          const parentSummary = findSummary(parentId)
+          const parentTab = tabState.rawTabs.find(
+            (tab) => tab.conversationId === parentId
+          )
+          const entry: Extract<DockedSubagentEntry, { kind: "dbChild" }> = {
+            kind: "dbChild",
+            conversationId: summary.id,
+            parentConversationId: parentId,
+            agentType: summary.agent_type,
+            title: summary.title,
+            assistantId: summary.assistant_id ?? null,
+            assistantName: summary.assistant_name ?? null,
+            botUid: summary.bot_uid ?? null,
+            parentToolUseId: summary.parent_tool_use_id ?? null,
+            delegationCallId: summary.delegation_call_id ?? null,
+          }
+          const activeIsAncestor = (() => {
+            if (activeConvId == null) return false
+            if (activeConvId === parentId) return true
+            let cur = parentSummary
+            let guard = 0
+            while (cur && guard++ < 64) {
+              if (cur.id === activeConvId) return true
+              if (cur.parent_id == null) break
+              cur = findSummary(cur.parent_id)
+            }
+            return false
+          })()
+          if (activeIsAncestor && activeConvId != null) {
+            openConversations()
+            docking.open(entry, { ownerConversationId: activeConvId })
+            return
+          }
+          if (parentSummary || parentTab) {
+            const parentFolderId =
+              parentSummary?.folder_id ?? parentTab?.folderId
+            const parentAgentType =
+              parentSummary?.agent_type ?? parentTab?.agentType
+            if (parentFolderId != null && parentAgentType != null) {
+              openConversations()
+              openTab(parentFolderId, parentId, parentAgentType, false)
+              docking.open(entry, { ownerConversationId: parentId })
+              return
+            }
+          }
+        }
+      }
       // Selecting a conversation returns to the conversation workspace if a
       // workbench route (e.g. Automations) was taking over the content region.
       openConversations()
