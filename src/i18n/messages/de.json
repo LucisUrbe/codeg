@@ -2440,6 +2440,8 @@
       "automations": "Automatisierungen",
       "tasks": "To-dos",
       "loadingSubsessions": "Unterkonversationen werden geladen…",
+      "failedSubsessions": "Unterkonversationen konnten nicht geladen werden",
+      "retrySubsessions": "Erneut versuchen",
       "forge": "Repository-Panel",
       "canvas": "Unendlicher Canvas",
       "harness": "Harness Engineering",

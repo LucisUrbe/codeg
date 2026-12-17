@@ -6,7 +6,14 @@ import {
   useImperativeHandle,
   useState,
 } from "react"
-import { act, fireEvent, render, screen, within } from "@testing-library/react"
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import { NextIntlClientProvider } from "next-intl"
 import { toast } from "sonner"
 import {
@@ -47,6 +54,14 @@ const probes = vi.hoisted(() => ({
   folder: 0,
   root: 0,
   virtualizer: 0,
+}))
+
+const subsessionApi = vi.hoisted(() => ({
+  listChildConversations: vi.fn(),
+}))
+
+const subsessionSyncCtl = vi.hoisted(() => ({
+  onReconnected: null as (() => void) | null,
 }))
 
 // Mutable backing store the mocked tab-context hook reads from (workspace data
@@ -300,9 +315,23 @@ vi.mock("@/components/layout/workspace-folder-dialog", () => ({
     return null
   },
 }))
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>()
+  return {
+    ...actual,
+    listChildConversations: (id: number) =>
+      subsessionApi.listChildConversations(id),
+  }
+})
 // The sub-session realtime sync hook reaches @/lib/platform (transport), which
-// these tests don't load; stub it to a no-op — it has its own unit tests.
-vi.mock("@/hooks/use-subsession-sync", () => ({ useSubsessionSync: () => {} }))
+// these tests don't load; stub it and capture its reconnect callback so the
+// list's failed-parent recovery can be exercised here (the hook itself has its
+// own unit tests).
+vi.mock("@/hooks/use-subsession-sync", () => ({
+  useSubsessionSync: (params: { onReconnected?: () => void }) => {
+    subsessionSyncCtl.onReconnected = params.onReconnected ?? null
+  },
+}))
 vi.mock("@/components/shared/directory-browser-dialog", () => ({
   DirectoryBrowserDialog: () => null,
 }))
@@ -2539,5 +2568,228 @@ describe("SidebarConversationList — Recent time grouping", () => {
       vi.advanceTimersByTime(60_000)
     })
     expect(groups()).toEqual(["yesterday"])
+  })
+})
+
+describe("SidebarConversationList — sub-session loading and auto-expand", () => {
+  const card = (id: number) =>
+    document.querySelector(
+      `[data-conv-key="claude_code:${id}"]`
+    ) as HTMLElement | null
+  const expandButton = (id: number) =>
+    card(id)?.querySelector(
+      'button[aria-label="Expand sub-conversations"]'
+    ) as HTMLButtonElement | null
+  const collapseButton = (id: number) =>
+    card(id)?.querySelector(
+      'button[aria-label="Collapse sub-conversations"]'
+    ) as HTMLButtonElement | null
+  const seedActive = (id: number) => {
+    store.activeTabId = `tab-${id}`
+    store.tabSpec = [
+      {
+        id: `tab-${id}`,
+        conversationId: id,
+        agentType: "claude_code",
+        folderId: 1,
+        title: `conv-${id}`,
+        isPinned: false,
+      },
+    ]
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    subsessionApi.listChildConversations.mockReset()
+    subsessionApi.listChildConversations.mockResolvedValue([])
+    subsessionSyncCtl.onReconnected = null
+    store.activeTabId = null
+    store.tabSpec = []
+    const folders = [folder(1, "Folder 1")]
+    useAppWorkspaceStore.setState({
+      folders,
+      allFolders: folders,
+      conversations: [conv(1, 1, { child_count: 1 })],
+    })
+  })
+
+  afterEach(() => {
+    localStorage.clear()
+    subsessionSyncCtl.onReconnected = null
+  })
+
+  it("shows an inline error row without retrying in a loop when loading children fails", async () => {
+    subsessionApi.listChildConversations.mockRejectedValue(new Error("boom"))
+    render(tree())
+    fireEvent.click(expandButton(1)!)
+    const errorRow = await waitFor(() => {
+      const el = document.querySelector(
+        "[data-subsession-error]"
+      ) as HTMLElement | null
+      if (!el) throw new Error("no error row yet")
+      return el
+    })
+    expect(
+      within(errorRow).getByText(enMessages.Folder.sidebar.failedSubsessions)
+    ).toBeTruthy()
+    expect(
+      within(errorRow).getByRole("button", {
+        name: enMessages.Folder.sidebar.retrySubsessions,
+      })
+    ).toBeTruthy()
+    expect(subsessionApi.listChildConversations).toHaveBeenCalledTimes(1)
+    expect(subsessionApi.listChildConversations).toHaveBeenCalledWith(1)
+
+    // Give the restore effect more chances to misfire; a failed parent must not
+    // re-request on its own.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(subsessionApi.listChildConversations).toHaveBeenCalledTimes(1)
+  })
+
+  it("recovers a failed child fetch via the Retry button", async () => {
+    const child = conv(2, 1, { parent_id: 1, kind: "delegate" })
+    subsessionApi.listChildConversations.mockRejectedValueOnce(
+      new Error("boom")
+    )
+    render(tree())
+    fireEvent.click(expandButton(1)!)
+    const errorRow = await waitFor(() => {
+      const el = document.querySelector(
+        "[data-subsession-error]"
+      ) as HTMLElement | null
+      if (!el) throw new Error("no error row yet")
+      return el
+    })
+    subsessionApi.listChildConversations.mockResolvedValueOnce([child])
+    fireEvent.click(
+      within(errorRow).getByRole("button", {
+        name: enMessages.Folder.sidebar.retrySubsessions,
+      })
+    )
+    await waitFor(() => expect(card(2)).not.toBeNull())
+    expect(subsessionApi.listChildConversations).toHaveBeenCalledTimes(2)
+    expect(document.querySelector("[data-subsession-error]")).toBeNull()
+    expect(collapseButton(1)).not.toBeNull()
+  })
+
+  it("clears a failed load when collapsing and re-expanding the parent", async () => {
+    subsessionApi.listChildConversations.mockRejectedValueOnce(
+      new Error("boom")
+    )
+    render(tree())
+    fireEvent.click(expandButton(1)!)
+    const collapse = await waitFor(() => {
+      const btn = collapseButton(1)
+      if (!btn) throw new Error("no collapse button yet")
+      return btn
+    })
+    expect(document.querySelector("[data-subsession-error]")).not.toBeNull()
+    fireEvent.click(collapse)
+    expect(expandButton(1)).not.toBeNull()
+    subsessionApi.listChildConversations.mockResolvedValueOnce([])
+    fireEvent.click(expandButton(1)!)
+    await waitFor(() =>
+      expect(subsessionApi.listChildConversations).toHaveBeenCalledTimes(2)
+    )
+    expect(document.querySelector("[data-subsession-error]")).toBeNull()
+  })
+
+  it("clears a failed parent on transport reconnect so it reloads", async () => {
+    subsessionApi.listChildConversations.mockRejectedValueOnce(
+      new Error("boom")
+    )
+    render(tree())
+    fireEvent.click(expandButton(1)!)
+    await waitFor(() =>
+      expect(document.querySelector("[data-subsession-error]")).not.toBeNull()
+    )
+    subsessionApi.listChildConversations.mockResolvedValueOnce([])
+    act(() => subsessionSyncCtl.onReconnected?.())
+    await waitFor(() =>
+      expect(subsessionApi.listChildConversations).toHaveBeenCalledTimes(2)
+    )
+    expect(document.querySelector("[data-subsession-error]")).toBeNull()
+  })
+
+  it("does not auto-expand a historical active parent on hydration", () => {
+    seedActive(1)
+    useAppWorkspaceStore.setState({
+      conversations: [conv(1, 1, { child_count: 2 })],
+    })
+    render(tree())
+    expect(subsessionApi.listChildConversations).not.toHaveBeenCalled()
+    expect(expandButton(1)).not.toBeNull()
+    expect(collapseButton(1)).toBeNull()
+  })
+
+  it("auto-expands the active parent once when it gains its first live child, not historical parents", async () => {
+    const child = conv(2, 1, { parent_id: 1, kind: "delegate" })
+    subsessionApi.listChildConversations.mockResolvedValue([child])
+    seedActive(1)
+    useAppWorkspaceStore.setState({
+      conversations: [
+        conv(1, 1, { child_count: 0 }),
+        conv(9, 1, { child_count: 2 }),
+      ],
+    })
+    render(tree())
+    expect(subsessionApi.listChildConversations).not.toHaveBeenCalled()
+    expect(card(1)).not.toBeNull()
+    expect(expandButton(9)).not.toBeNull()
+
+    act(() => {
+      useAppWorkspaceStore.setState({
+        conversations: [
+          conv(1, 1, { child_count: 1 }),
+          conv(9, 1, { child_count: 2 }),
+        ],
+      })
+    })
+    await waitFor(() => expect(card(2)).not.toBeNull())
+    expect(subsessionApi.listChildConversations).toHaveBeenCalledTimes(1)
+    expect(subsessionApi.listChildConversations).toHaveBeenCalledWith(1)
+    expect(collapseButton(1)).not.toBeNull()
+    // The historical parent stays collapsed.
+    expect(expandButton(9)).not.toBeNull()
+    expect(collapseButton(9)).toBeNull()
+  })
+
+  it("keeps a manually collapsed parent collapsed when it gains live children again", async () => {
+    const child = conv(2, 1, { parent_id: 1, kind: "delegate" })
+    subsessionApi.listChildConversations.mockResolvedValue([child])
+    seedActive(1)
+    useAppWorkspaceStore.setState({
+      conversations: [conv(1, 1, { child_count: 0 })],
+    })
+    render(tree())
+    act(() => {
+      useAppWorkspaceStore.setState({
+        conversations: [conv(1, 1, { child_count: 1 })],
+      })
+    })
+    const collapse = await waitFor(() => {
+      const btn = collapseButton(1)
+      if (!btn) throw new Error("no collapse button yet")
+      return btn
+    })
+    fireEvent.click(collapse)
+    expect(expandButton(1)).not.toBeNull()
+
+    // Children disappear, then a fresh live child arrives: 0 → >0 again.
+    act(() => {
+      useAppWorkspaceStore.setState({
+        conversations: [conv(1, 1, { child_count: 0 })],
+      })
+    })
+    act(() => {
+      useAppWorkspaceStore.setState({
+        conversations: [conv(1, 1, { child_count: 1 })],
+      })
+    })
+    expect(expandButton(1)).not.toBeNull()
+    expect(collapseButton(1)).toBeNull()
+    expect(subsessionApi.listChildConversations).toHaveBeenCalledTimes(1)
   })
 })

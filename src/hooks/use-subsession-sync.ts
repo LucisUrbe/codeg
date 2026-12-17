@@ -73,8 +73,12 @@ export function useSubsessionSync(params: {
    *  late upsert still showing one nested — an ask conversation converted into
    *  an ordinary one while it was in flight — must not nest it back. */
   rootIdsRef: RefObject<Set<number>>
+  /** Optional follow-up after the reconnect cache clear: lets the list clear
+   *  its failed-parent set so still-expanded subtrees can retry naturally. */
+  onReconnected?: () => void
 }): void {
-  const { setChildrenByParent, deletedChildIdsRef, rootIdsRef } = params
+  const { setChildrenByParent, deletedChildIdsRef, rootIdsRef, onReconnected } =
+    params
 
   useEffect(() => {
     // Insert-or-replace a child in its parent's loaded array (reuse-stable). A
@@ -224,6 +228,7 @@ export function useSubsessionSync(params: {
     // Returns null on desktop IPC (no disconnect window) → no-op there.
     const offReconnect = onTransportReconnect(() => {
       setChildrenByParent((prev) => (prev.size === 0 ? prev : new Map()))
+      onReconnected?.()
     })
 
     return () => {
@@ -231,5 +236,5 @@ export function useSubsessionSync(params: {
       unlisten?.()
       offReconnect?.()
     }
-  }, [setChildrenByParent, deletedChildIdsRef, rootIdsRef])
+  }, [setChildrenByParent, deletedChildIdsRef, rootIdsRef, onReconnected])
 }

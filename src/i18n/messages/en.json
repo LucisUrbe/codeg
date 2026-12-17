@@ -2440,6 +2440,8 @@
       "automations": "Automations",
       "tasks": "To-dos",
       "loadingSubsessions": "Loading sub-conversations…",
+      "failedSubsessions": "Couldn't load sub-conversations",
+      "retrySubsessions": "Retry",
       "forge": "Repository panel",
       "canvas": "Infinite Canvas",
       "harness": "Harness Engineering",

@@ -2440,6 +2440,8 @@
       "automations": "الأتمتة",
       "tasks": "المهام قيد الانتظار",
       "loadingSubsessions": "جارٍ تحميل المحادثات الفرعية…",
+      "failedSubsessions": "تعذّر تحميل المحادثات الفرعية",
+      "retrySubsessions": "إعادة المحاولة",
       "forge": "لوحة المستودع",
       "canvas": "لوحة لا نهائية",
       "harness": "هندسة Harness",

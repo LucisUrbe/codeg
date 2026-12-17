@@ -743,7 +743,7 @@ describe("SidebarConversationCard add to session", () => {
   })
 })
 
-describe("SidebarConversationCard sub-session chevron", () => {
+describe("SidebarConversationCard sub-session expand affordance", () => {
   const onToggleExpand = vi.fn()
   beforeEach(() => {
     onToggleExpand.mockClear()
@@ -772,42 +772,167 @@ describe("SidebarConversationCard sub-session chevron", () => {
     )
   }
 
-  it("renders no chevron when the conversation has no children", () => {
-    const { queryByLabelText } = renderCard(conv(1), { hasChildren: false })
+  it("renders no expand control and no count for a leaf row", () => {
+    const { queryByLabelText, container } = renderCard(conv(1), {
+      hasChildren: false,
+    })
     expect(queryByLabelText("Expand sub-conversations")).toBeNull()
     expect(queryByLabelText("Collapse sub-conversations")).toBeNull()
+    expect(container.querySelector("[data-subsession-count]")).toBeNull()
   })
 
-  it("renders an Expand chevron for a collapsed parent and toggles without selecting", () => {
-    const { getByLabelText } = renderCard(conv(1), {
+  it("always shows the expand button and child count without hover", () => {
+    const parent = { ...conv(1), child_count: 3 }
+    const { getByLabelText } = renderCard(parent, {
       hasChildren: true,
       expanded: false,
     })
+    const button = getByLabelText("Expand sub-conversations")
+    expect(button.className).not.toContain("opacity-0")
+    expect(button.className).not.toContain("pointer-events-none")
+    expect(button.className).not.toContain("absolute")
+    expect(button.getAttribute("aria-expanded")).toBe("false")
+    expect(button.querySelector("[data-subsession-count]")?.textContent).toBe(
+      "3"
+    )
+  })
+
+  it("keeps the rail-axis agent icon always visible on parent rows", () => {
+    const { container } = renderCard(
+      { ...conv(1), child_count: 1 },
+      {
+        hasChildren: true,
+        expanded: false,
+      }
+    )
+    const icon = container.querySelector("[data-conv-rail-icon]") as HTMLElement
+    expect(icon).not.toBeNull()
+    expect(icon.style.left).toContain("--conv-rail-axis")
+    expect(icon.className).not.toContain("opacity-0")
+    expect(icon.className).not.toContain("group-hover:opacity-0")
+  })
+
+  it("renders an Expand button for a collapsed parent and toggles without selecting", () => {
+    const { getByLabelText } = renderCard(
+      { ...conv(1), child_count: 1 },
+      {
+        hasChildren: true,
+        expanded: false,
+      }
+    )
     fireEvent.click(getByLabelText("Expand sub-conversations"))
     expect(onToggleExpand).toHaveBeenCalledWith(1)
-    // The chevron is a sibling button with stopPropagation — a toggle must not
-    // also select the row.
+    // The expand button is a sibling button with stopPropagation — a toggle must
+    // not also select the row.
     expect(onSelect).not.toHaveBeenCalled()
   })
 
-  it("renders a Collapse chevron when the subtree is expanded", () => {
-    const { getByLabelText, queryByLabelText } = renderCard(conv(2), {
-      hasChildren: true,
-      expanded: true,
-    })
-    expect(getByLabelText("Collapse sub-conversations")).not.toBeNull()
+  it("renders a Collapse button when the subtree is expanded", () => {
+    const { getByLabelText, queryByLabelText } = renderCard(
+      { ...conv(2), child_count: 1 },
+      {
+        hasChildren: true,
+        expanded: true,
+      }
+    )
+    const button = getByLabelText("Collapse sub-conversations")
+    expect(button).not.toBeNull()
+    expect(button.getAttribute("aria-expanded")).toBe("true")
     expect(queryByLabelText("Expand sub-conversations")).toBeNull()
   })
 
-  it("overlays the chevron on the rail axis (the agent-icon position)", () => {
-    const { getByLabelText } = renderCard(conv(2), {
-      hasChildren: true,
-      expanded: false,
-    })
-    // The chevron now sits at the agent-icon's rail-axis x (revealed on hover),
-    // not in the right-hand time/action slot.
-    const chevron = getByLabelText("Expand sub-conversations")
-    expect(chevron.style.left).toContain("--conv-rail-axis")
+  it("places the expand button as a row sibling right before the right slot", () => {
+    const { getByLabelText } = renderCard(
+      { ...conv(2), child_count: 1 },
+      {
+        hasChildren: true,
+        expanded: false,
+      }
+    )
+    const button = getByLabelText("Expand sub-conversations")
+    const mainRow = button.parentElement?.querySelector(
+      '[data-conversation-id="2"]'
+    )
+    expect(mainRow).not.toBeNull()
+    expect(mainRow?.contains(button)).toBe(false)
+    expect(button.closest("button")).toBe(button)
+    expect(button.nextElementSibling?.className).toContain("pr-[0.375rem]")
+  })
+
+  it("expands a collapsed parent with ArrowRight without selecting", () => {
+    const { container, getByText } = renderCard(
+      { ...conv(4), child_count: 1 },
+      {
+        hasChildren: true,
+        expanded: false,
+      }
+    )
+    const row = container.querySelector(
+      '[data-conversation-id="4"]'
+    ) as HTMLElement
+    row.focus()
+    // Keydown from the title text bubbles to the row button too.
+    fireEvent.keyDown(getByText("conv-4"), { key: "ArrowRight" })
+    expect(onToggleExpand).toHaveBeenCalledWith(4)
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it("collapses an expanded parent with ArrowLeft without selecting", () => {
+    const { container } = renderCard(
+      { ...conv(4), child_count: 1 },
+      {
+        hasChildren: true,
+        expanded: true,
+      }
+    )
+    const row = container.querySelector(
+      '[data-conversation-id="4"]'
+    ) as HTMLElement
+    row.focus()
+    fireEvent.keyDown(row, { key: "ArrowLeft" })
+    expect(onToggleExpand).toHaveBeenCalledWith(4)
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it("ignores arrow keys on leaf rows and in the wrong direction", () => {
+    const leaf = renderCard(conv(5), { hasChildren: false })
+    const leafRow = leaf.container.querySelector(
+      '[data-conversation-id="5"]'
+    ) as HTMLElement
+    fireEvent.keyDown(leafRow, { key: "ArrowRight" })
+    fireEvent.keyDown(leafRow, { key: "ArrowLeft" })
+    expect(onToggleExpand).not.toHaveBeenCalled()
+
+    const expanded = renderCard(
+      { ...conv(5), child_count: 1 },
+      {
+        hasChildren: true,
+        expanded: true,
+      }
+    )
+    const expandedRow = expanded.container.querySelector(
+      '[data-conversation-id="5"]'
+    ) as HTMLElement
+    fireEvent.keyDown(expandedRow, { key: "ArrowRight" })
+    expect(onToggleExpand).not.toHaveBeenCalled()
+  })
+
+  it("does not intercept arrow keys from the rename input", () => {
+    const { getByText, container } = renderCard(
+      { ...conv(6), child_count: 1 },
+      { hasChildren: true, expanded: false }
+    )
+    fireEvent.contextMenu(getByText("conv-6"))
+    fireEvent.click(getByText("Rename"))
+    const input = screen.getByRole("textbox")
+    fireEvent.keyDown(input, { key: "ArrowRight" })
+    expect(onToggleExpand).not.toHaveBeenCalled()
+    // The sibling expand button is not inside the row button either.
+    const expand = container.querySelector(
+      'button[aria-label="Expand sub-conversations"]'
+    ) as HTMLElement
+    fireEvent.keyDown(expand, { key: "ArrowRight" })
+    expect(onToggleExpand).not.toHaveBeenCalled()
   })
 
   it("indents deeper rows by CONV_RAIL_DEPTH_STEP per level so the child icon aligns under the parent title", () => {

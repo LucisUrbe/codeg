@@ -6,6 +6,7 @@ import {
   useCallback,
   type CSSProperties,
   type FocusEvent,
+  type KeyboardEvent,
 } from "react"
 import {
   AtSign,
@@ -348,6 +349,40 @@ export const SidebarConversationCard = memo(function SidebarConversationCard({
     conversation.folder_id,
   ])
 
+  // ArrowRight expands a collapsed parent and ArrowLeft collapses an expanded
+  // one — the standard tree-row keyboard affordance. Bound to the row button
+  // itself; events from a nested/renamed interactive control are left alone so
+  // rename inputs and the sibling action buttons keep their own key handling.
+  const handleRowKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLButtonElement>) => {
+      const target = event.target as HTMLElement | null
+      const interactive = target?.closest(
+        "input, textarea, select, button, a, [contenteditable='true'], [role='textbox']"
+      )
+      if (interactive && interactive !== event.currentTarget) return
+      if (
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        !hasChildren ||
+        !onToggleExpand
+      ) {
+        return
+      }
+      if (event.key === "ArrowRight" && !expanded) {
+        event.preventDefault()
+        event.stopPropagation()
+        onToggleExpand(conversation.id)
+      } else if (event.key === "ArrowLeft" && expanded) {
+        event.preventDefault()
+        event.stopPropagation()
+        onToggleExpand(conversation.id)
+      }
+    },
+    [conversation.id, expanded, hasChildren, onToggleExpand]
+  )
+
   // Snapshotted on open instead of subscribed: one card renders per visible
   // sidebar row, so a live `useTabStore` selector here would add a store
   // subscription — and a re-render on every tab switch — to each of them for a
@@ -470,6 +505,7 @@ export const SidebarConversationCard = memo(function SidebarConversationCard({
                     data-conversation-id={conversation.id}
                     onClick={handleClick}
                     onDoubleClick={handleDblClick}
+                    onKeyDown={handleRowKeyDown}
                     className={cn(
                       "relative flex h-full min-w-0 flex-1 items-center gap-[0.625rem] text-left outline-none",
                       "rounded-4xl",
@@ -498,16 +534,8 @@ export const SidebarConversationCard = memo(function SidebarConversationCard({
                       }}
                     />
                     <div
-                      className={cn(
-                        "pointer-events-none absolute top-1/2 z-10 flex items-center justify-center",
-                        // With children, the row hover (or focus) swaps this agent
-                        // icon out for the expand chevron at the same spot — fade it
-                        // so the two cross-fade in place. On touch (no hover) the
-                        // chevron is always shown, so the icon is always hidden.
-                        hasChildren &&
-                          onToggleExpand &&
-                          "transition-opacity duration-150 group-hover:opacity-0 group-focus-within:opacity-0 [@media(hover:none)]:opacity-0"
-                      )}
+                      data-conv-rail-icon
+                      className="pointer-events-none absolute top-1/2 z-10 flex items-center justify-center"
                       style={{
                         left: "var(--conv-rail-axis, 0.875rem)",
                         width: "0.875rem",
@@ -613,13 +641,11 @@ export const SidebarConversationCard = memo(function SidebarConversationCard({
                     the hover bubble names the original path instead. */}
                   </button>
 
-                  {/* Expand/collapse affordance for delegation children. It overlays
-                  the agent icon at the rail axis: idle shows the icon, and
-                  hovering (or focusing) the row swaps in this chevron at the very
-                  same spot while the icon fades. A sibling of the row button (HTML
-                  forbids nested buttons) with `stopPropagation` so a toggle never
-                  selects the row; pointer events stay off until revealed so a
-                  click on the icon area still selects the row when not hovering. */}
+                  {/* Always-visible expand/collapse affordance for sub-sessions.
+                  A sibling of the row button (HTML forbids nested buttons) with
+                  `stopPropagation` so a toggle never selects the row. Sits
+                  directly before the right meta/action slot so the rail-axis
+                  agent icon stays visible and the row height is unchanged. */}
                   {hasChildren && onToggleExpand && (
                     <button
                       type="button"
@@ -639,27 +665,26 @@ export const SidebarConversationCard = memo(function SidebarConversationCard({
                           : t("expandSubsessions")
                       }
                       className={cn(
-                        "absolute top-0 bottom-0 z-20 flex items-center justify-center",
-                        "cursor-pointer outline-none",
-                        "opacity-0 pointer-events-none transition-opacity duration-150",
-                        "group-hover:opacity-100 group-hover:pointer-events-auto",
-                        "group-focus-within:opacity-100 group-focus-within:pointer-events-auto",
-                        "[@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto"
+                        "relative z-10 flex h-6 shrink-0 cursor-pointer items-center gap-[0.125rem]",
+                        "rounded-full px-[0.25rem] text-[0.6875rem] leading-none tabular-nums",
+                        "text-muted-foreground/70 outline-none transition-colors duration-150",
+                        "hover:bg-[color-mix(in_oklab,var(--sidebar-accent),var(--sidebar-foreground)_6%)]",
+                        "hover:text-sidebar-foreground",
+                        "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                       )}
-                      style={{
-                        left: "var(--conv-rail-axis, 0.875rem)",
-                        width: "0.875rem",
-                        transform: "translateX(-50%)",
-                      }}
                     >
                       <ChevronRight
                         aria-hidden
                         className={cn(
-                          "h-3 w-3 shrink-0 text-muted-foreground/70",
-                          "transition-transform duration-200 ease-out",
+                          "h-3 w-3 shrink-0 transition-transform duration-200 ease-out",
                           expanded && "rotate-90"
                         )}
                       />
+                      {conversation.child_count > 0 && (
+                        <span data-subsession-count aria-hidden>
+                          {conversation.child_count}
+                        </span>
+                      )}
                     </button>
                   )}
 

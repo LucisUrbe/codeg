@@ -2440,6 +2440,8 @@
       "automations": "자동화",
       "tasks": "할 일",
       "loadingSubsessions": "하위 대화 로드 중…",
+      "failedSubsessions": "하위 대화를 불러오지 못했습니다",
+      "retrySubsessions": "다시 시도",
       "forge": "리포지토리 패널",
       "canvas": "무한 캔버스",
       "harness": "하네스 엔지니어링",
