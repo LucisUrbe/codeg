@@ -2708,9 +2708,7 @@
         "turnSummary": "現在 / 前回のターン",
         "turnElapsed": "経過時間",
         "turnSpeed": "速度",
-        "turnCost": "推定コスト",
-        "liveSpeedAria": "推定出力速度",
-        "liveSpeedTooltip": "推定出力速度（本文 + 思考）"
+        "turnCost": "推定コスト"
       },
       "quickActions": {
         "title": "クイック操作",

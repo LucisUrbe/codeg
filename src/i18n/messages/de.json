@@ -2708,9 +2708,7 @@
         "turnSummary": "Aktueller / Letzter Turn",
         "turnElapsed": "Verstrichene Zeit",
         "turnSpeed": "Geschwindigkeit",
-        "turnCost": "Geschätzte Kosten",
-        "liveSpeedAria": "Geschätzte Ausgabegeschwindigkeit",
-        "liveSpeedTooltip": "Geschätzte Ausgabegeschwindigkeit (Text + Denken)"
+        "turnCost": "Geschätzte Kosten"
       },
       "quickActions": {
         "title": "Schnellaktionen",
