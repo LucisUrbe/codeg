@@ -131,6 +131,7 @@ pub use codeg_acp::commands::terminal;
 pub use codeg_core::commands::token_usage;
 pub mod turn_window;
 pub mod usage_limits;
+pub mod utility_tools;
 pub mod version_control;
 #[cfg(feature = "tauri-runtime")]
 pub mod windows;

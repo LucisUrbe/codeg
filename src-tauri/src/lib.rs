@@ -1282,6 +1282,7 @@ mod tauri_app {
                         chat_authoring_config,
                         browser_tools_config,
                         computer_tools_config,
+                        utility_tools_config,
                     ) = {
                         crate::personal_agent::host::pin_data_dir(effective_data_dir.clone());
                         crate::app_state::build_delegation_stack(
@@ -1302,6 +1303,7 @@ mod tauri_app {
                     // started and ask whether to offer the tools.
                     computer_tools_config.mark_served();
                     app.manage(computer_tools_config.clone());
+                    app.manage(utility_tools_config.clone());
                     app.manage(crate::commands::delegation::DelegationSocketPath(
                         socket_path.clone(),
                     ));
@@ -1316,6 +1318,7 @@ mod tauri_app {
                     let chat_authoring_for_init = chat_authoring_config.clone();
                     let browser_tools_for_init = browser_tools_config.clone();
                     let computer_tools_for_init = computer_tools_config.clone();
+                    let utility_tools_for_init = utility_tools_config.clone();
                     tauri::async_runtime::block_on(async move {
                         delegation_commands::apply_persisted_config(
                             &db_for_init,
@@ -1350,6 +1353,11 @@ mod tauri_app {
                         crate::commands::computer_tools::apply_persisted_computer_tools_config(
                             &db_for_init,
                             &computer_tools_for_init,
+                        )
+                        .await;
+                        crate::commands::utility_tools::apply_persisted_utility_tools_config(
+                            &db_for_init,
+                            &utility_tools_for_init,
                         )
                         .await;
                         // The generative-UI skill's central copy, and the move
@@ -1424,6 +1432,19 @@ mod tauri_app {
                             crate::acp::result_tool::ConnectionManagerResultLookup {
                                 manager: std::sync::Arc::new(cm_state.clone_ref()),
                             },
+                        ),
+                        std::sync::Arc::new(
+                            crate::commands::utility_tools::DbUtilityTools::new(
+                                std::sync::Arc::new(db::AppDatabase {
+                                    conn: db_conn.clone(),
+                                }),
+                                effective_data_dir.clone(),
+                                utility_tools_config.clone(),
+                                crate::web::event_bridge::EventEmitter::from_app(
+                                    app.handle(),
+                                ),
+                            )
+                            .with_app(app.handle().clone()),
                         ),
                     );
                     // Bind through the service handle rather than a bare

@@ -65,6 +65,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::acp::chat_authoring::{NewAutomationSpec, NewWorkTaskSpec};
 use crate::acp::question::QuestionSpec;
+use crate::acp::utility_tools::{
+    MemoryRequest, NotifyRequest, WebFetchRequest, WebSearchRequest,
+};
 
 /// One delegation call's worth of input forwarded from the companion to the
 /// main process. The main process re-validates `token` and maps
@@ -297,6 +300,36 @@ pub struct BrokerCreateWorkTaskRequest {
     pub spec: NewWorkTaskSpec,
 }
 
+/// Search the web through codeg's multi-provider router. Backs the
+/// `web_search` MCP tool; authenticated by the per-launch `token`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrokerWebSearchRequest {
+    pub token: String,
+    pub spec: WebSearchRequest,
+}
+
+/// Fetch and extract a web page as text. Backs the `web_fetch` MCP tool.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrokerWebFetchRequest {
+    pub token: String,
+    pub spec: WebFetchRequest,
+}
+
+/// Post a desktop notification. Backs the `send_notification` MCP tool.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrokerNotifyRequest {
+    pub token: String,
+    pub spec: NotifyRequest,
+}
+
+/// One call of the unified `memory` tool (`list` / `read` / `write` / `delete`
+/// / `search`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrokerMemoryRequest {
+    pub token: String,
+    pub spec: MemoryRequest,
+}
+
 /// One call of a personal-agent tool (`assistant_list`, `project_list`,
 /// `dispatch`, `dispatch_followup`, `item_list`, `item_read`, `item_update`,
 /// `timeline_read`). One message for the whole group: the companion only checks
@@ -501,6 +534,10 @@ pub enum BrokerMessage {
     SubmitResult(BrokerSubmitResultRequest),
     CreateAutomation(BrokerCreateAutomationRequest),
     CreateWorkTask(BrokerCreateWorkTaskRequest),
+    WebSearch(BrokerWebSearchRequest),
+    WebFetch(BrokerWebFetchRequest),
+    Notify(BrokerNotifyRequest),
+    Memory(BrokerMemoryRequest),
     PersonalAgent(BrokerPersonalAgentRequest),
     BrowserTabs(BrokerBrowserTabsRequest),
     BrowserSnapshot(BrokerBrowserSnapshotRequest),
@@ -955,6 +992,42 @@ pub async fn client_create_work_task_round_trip(
     req: &BrokerCreateWorkTaskRequest,
 ) -> io::Result<BrokerResponse> {
     message_round_trip(socket_path, &BrokerMessage::CreateWorkTask(req.clone())).await
+}
+
+/// Dispatch a `web_search` request and read back the serialized
+/// [`crate::acp::utility_tools::WebSearchOutcome`].
+pub async fn client_web_search_round_trip(
+    socket_path: &str,
+    req: &BrokerWebSearchRequest,
+) -> io::Result<BrokerResponse> {
+    message_round_trip(socket_path, &BrokerMessage::WebSearch(req.clone())).await
+}
+
+/// Dispatch a `web_fetch` request and read back the serialized
+/// [`crate::acp::utility_tools::WebFetchOutcome`].
+pub async fn client_web_fetch_round_trip(
+    socket_path: &str,
+    req: &BrokerWebFetchRequest,
+) -> io::Result<BrokerResponse> {
+    message_round_trip(socket_path, &BrokerMessage::WebFetch(req.clone())).await
+}
+
+/// Dispatch a `send_notification` request and read back the serialized
+/// [`crate::acp::utility_tools::NotifyOutcome`].
+pub async fn client_notify_round_trip(
+    socket_path: &str,
+    req: &BrokerNotifyRequest,
+) -> io::Result<BrokerResponse> {
+    message_round_trip(socket_path, &BrokerMessage::Notify(req.clone())).await
+}
+
+/// Dispatch a unified `memory` request and read back the serialized
+/// [`crate::acp::utility_tools::MemoryOutcome`].
+pub async fn client_memory_round_trip(
+    socket_path: &str,
+    req: &BrokerMemoryRequest,
+) -> io::Result<BrokerResponse> {
+    message_round_trip(socket_path, &BrokerMessage::Memory(req.clone())).await
 }
 
 /// Dispatch one personal-agent tool call and read back the serialized

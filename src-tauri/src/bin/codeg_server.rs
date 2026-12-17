@@ -419,6 +419,7 @@ async fn async_main(
         chat_authoring_config,
         browser_tools_config,
         computer_tools_config,
+        utility_tools_config,
     ) = {
         codeg_lib::personal_agent::host::pin_data_dir(data_dir.clone());
         codeg_lib::app_state::build_delegation_stack(
@@ -450,6 +451,7 @@ async fn async_main(
         chat_authoring_config: chat_authoring_config.clone(),
         browser_tools_config: browser_tools_config.clone(),
         computer_tools_config: computer_tools_config.clone(),
+        utility_tools_config: utility_tools_config.clone(),
         computer_service: std::sync::OnceLock::new(),
         system_op_lock: codeg_lib::app_state::default_system_op_lock(),
         update_state: codeg_lib::app_state::default_update_state(),
@@ -513,6 +515,13 @@ async fn async_main(
     codeg_lib::commands::computer_tools::apply_persisted_computer_tools_config(
         &state.db.conn,
         &state.computer_tools_config,
+    )
+    .await;
+    // And the utility-tools switches (`web_search` / `web_fetch`,
+    // `send_notification`, `memory`).
+    codeg_lib::commands::utility_tools::apply_persisted_utility_tools_config(
+        &state.db.conn,
+        &utility_tools_config,
     )
     .await;
     // The generative-UI skill's central copy, and the move from 0.35.0's
@@ -610,6 +619,14 @@ async fn async_main(
             Arc::new(codeg_lib::acp::result_tool::ConnectionManagerResultLookup {
                 manager: Arc::new(state.connection_manager.clone_ref()),
             }),
+            Arc::new(codeg_lib::commands::utility_tools::DbUtilityTools::new(
+                Arc::new(codeg_lib::db::AppDatabase {
+                    conn: state.db.conn.clone(),
+                }),
+                state.data_dir.clone(),
+                utility_tools_config.clone(),
+                state.emitter.clone(),
+            )),
         );
         // Bind through the service handle rather than a bare `listener.run`
         // spawn: it keeps the bind error and the accept-loop handle around, so

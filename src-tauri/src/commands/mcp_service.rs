@@ -39,6 +39,7 @@ use crate::acp::delegation::service;
 use crate::acp::feedback::FeedbackRuntimeConfig;
 use crate::acp::question::QuestionRuntimeConfig;
 use crate::acp::session_info::SessionInfoRuntimeConfig;
+use crate::acp::utility_tools::UtilityToolsRuntimeConfig;
 use crate::app_error::AppCommandError;
 use crate::web::event_bridge::EventEmitter;
 
@@ -140,6 +141,7 @@ pub struct CodegMcpStatusSources<'a> {
     pub authoring: &'a ChatAuthoringRuntimeConfig,
     pub browser: &'a BrowserToolsRuntimeConfig,
     pub computer: &'a ComputerToolsRuntimeConfig,
+    pub utility: &'a UtilityToolsRuntimeConfig,
 }
 
 /// Build the report. Probes the socket for real (one ping round-trip), so
@@ -169,6 +171,7 @@ pub async fn codeg_mcp_service_status_core(
 
     let delegation_cfg = sources.broker.config_snapshot().await;
     let authoring_cfg = sources.authoring.snapshot().await;
+    let utility_cfg = sources.utility.snapshot().await;
     // Same order the companion's `CompanionFeatures::parse` recognizes. `tasks`
     // is deliberately absent: it is a per-spawn flag on task-engine launches,
     // not a setting anyone can toggle, so listing it here would invite the user
@@ -181,6 +184,9 @@ pub async fn codeg_mcp_service_status_core(
         CodegMcpToolGroup::group("sessions", sources.session_info.is_enabled().await),
         CodegMcpToolGroup::group("automations", authoring_cfg.automations_enabled),
         CodegMcpToolGroup::group("taskboard", authoring_cfg.work_tasks_enabled),
+        CodegMcpToolGroup::group("web", utility_cfg.web_enabled),
+        CodegMcpToolGroup::group("notify", utility_cfg.notify_enabled),
+        CodegMcpToolGroup::group("memory", utility_cfg.memory_enabled),
         CodegMcpToolGroup::group("browser", browser_cfg.enabled),
         // `browser_eval` reports what the runtime would actually hand an
         // agent, which is the pair ANDed: a stored `true` under a group that
@@ -240,6 +246,7 @@ pub struct CodegMcpToolGroupTargets<'a> {
     pub authoring: &'a ChatAuthoringRuntimeConfig,
     pub browser: &'a BrowserToolsRuntimeConfig,
     pub computer: &'a ComputerToolsRuntimeConfig,
+    pub utility: &'a UtilityToolsRuntimeConfig,
 }
 
 /// Flip one tool group by the same slug [`codeg_mcp_service_status_core`]
@@ -268,7 +275,7 @@ pub async fn set_codeg_mcp_tool_group_core(
     use crate::commands::chat_authoring::ChatAuthoringFlag;
     use crate::commands::{
         browser_tools, chat_authoring, computer_tools, delegation, feedback, question,
-        session_info,
+        session_info, utility_tools,
     };
 
     match key {
@@ -341,6 +348,21 @@ pub async fn set_codeg_mcp_tool_group_core(
             )
             .await?;
         }
+        "web" | "notify" | "memory" => {
+            let flag = match key {
+                "web" => utility_tools::UtilityToolsFlag::Web,
+                "notify" => utility_tools::UtilityToolsFlag::Notify,
+                _ => utility_tools::UtilityToolsFlag::Memory,
+            };
+            utility_tools::set_utility_tools_flag_core(
+                conn,
+                targets.utility,
+                emitter,
+                flag,
+                enabled,
+            )
+            .await?;
+        }
         // A slug the backend never reports. Refusing beats writing nothing and
         // returning success, which would leave the popover's switch stuck in a
         // position no setting backs.
@@ -383,6 +405,7 @@ pub async fn get_codeg_mcp_service_status(
     #[cfg(feature = "tauri-runtime")] authoring: tauri::State<'_, ChatAuthoringRuntimeConfig>,
     #[cfg(feature = "tauri-runtime")] browser: tauri::State<'_, BrowserToolsRuntimeConfig>,
     #[cfg(feature = "tauri-runtime")] computer: tauri::State<'_, ComputerToolsRuntimeConfig>,
+    #[cfg(feature = "tauri-runtime")] utility: tauri::State<'_, UtilityToolsRuntimeConfig>,
 ) -> Result<CodegMcpServiceStatus, AppCommandError> {
     #[cfg(feature = "tauri-runtime")]
     {
@@ -395,6 +418,7 @@ pub async fn get_codeg_mcp_service_status(
             authoring: authoring.inner(),
             browser: browser.inner(),
             computer: computer.inner(),
+            utility: utility.inner(),
         })
         .await)
     }
@@ -425,6 +449,7 @@ pub async fn set_codeg_mcp_tool_group(
     #[cfg(feature = "tauri-runtime")] authoring: tauri::State<'_, ChatAuthoringRuntimeConfig>,
     #[cfg(feature = "tauri-runtime")] browser: tauri::State<'_, BrowserToolsRuntimeConfig>,
     #[cfg(feature = "tauri-runtime")] computer: tauri::State<'_, ComputerToolsRuntimeConfig>,
+    #[cfg(feature = "tauri-runtime")] utility: tauri::State<'_, UtilityToolsRuntimeConfig>,
     key: String,
     enabled: bool,
 ) -> Result<(), AppCommandError> {
@@ -443,6 +468,7 @@ pub async fn set_codeg_mcp_tool_group(
                 authoring: authoring.inner(),
                 browser: browser.inner(),
                 computer: computer.inner(),
+                utility: utility.inner(),
             },
             &emitter,
             &key,
@@ -461,6 +487,7 @@ pub async fn set_codeg_mcp_tool_group(
 mod tests {
     use super::*;
     use crate::acp::chat_authoring::ChatAuthoringConfig;
+    use crate::acp::utility_tools::UtilityToolsConfig;
     use crate::acp::delegation::broker::{
         ConversationDepthLookup, DelegationBroker, DelegationConfig,
     };
@@ -487,6 +514,7 @@ mod tests {
         authoring: ChatAuthoringRuntimeConfig,
         browser: BrowserToolsRuntimeConfig,
         computer: ComputerToolsRuntimeConfig,
+        utility: UtilityToolsRuntimeConfig,
     }
 
     impl Fixture {
@@ -503,6 +531,7 @@ mod tests {
                 authoring: ChatAuthoringRuntimeConfig::new(),
                 browser: BrowserToolsRuntimeConfig::new(),
                 computer: ComputerToolsRuntimeConfig::new(),
+                utility: UtilityToolsRuntimeConfig::new(),
             }
         }
 
@@ -516,6 +545,7 @@ mod tests {
                 authoring: &self.authoring,
                 browser: &self.browser,
                 computer: &self.computer,
+                utility: &self.utility,
             }
         }
 
@@ -539,6 +569,7 @@ mod tests {
                     authoring: &self.authoring,
                     browser: &self.browser,
                     computer: &self.computer,
+                    utility: &self.utility,
                 },
                 &EventEmitter::Noop,
                 key,
@@ -608,6 +639,50 @@ mod tests {
         assert_eq!(status.depth_limit, 5);
         // `tasks` is per-spawn, never a switch — it must not appear.
         assert!(status.tool_groups.iter().all(|g| g.key != "tasks"));
+    }
+
+    #[tokio::test]
+    async fn utility_tool_groups_mirror_the_live_switches_and_toggle_independently() {
+        let db = crate::db::test_helpers::fresh_in_memory_db().await;
+        let f = Fixture::new();
+        crate::commands::utility_tools::set_utility_tools_settings_core(
+            &db.conn,
+            &f.utility,
+            &EventEmitter::Noop,
+            UtilityToolsConfig {
+                web_enabled: true,
+                notify_enabled: false,
+                memory_enabled: true,
+            },
+        )
+        .await
+        .unwrap();
+        let status = f.status().await;
+        let group = |key: &str| {
+            status
+                .tool_groups
+                .iter()
+                .find(|g| g.key == key)
+                .unwrap_or_else(|| panic!("missing group {key}"))
+                .enabled
+        };
+        assert!(group("web"));
+        assert!(!group("notify"));
+        assert!(group("memory"));
+
+        f.set_group(&db.conn, "notify", true).await.unwrap();
+        let saved = crate::commands::utility_tools::load_utility_tools_settings(&db.conn).await;
+        assert!(saved.web_enabled, "web untouched");
+        assert!(saved.notify_enabled);
+        assert!(saved.memory_enabled, "memory untouched");
+
+        f.set_group(&db.conn, "web", false).await.unwrap();
+        let saved = crate::commands::utility_tools::load_utility_tools_settings(&db.conn).await;
+        assert!(!saved.web_enabled);
+        assert!(saved.notify_enabled);
+        assert!(saved.memory_enabled);
+        let live = f.utility.snapshot().await;
+        assert!(!live.web_enabled && live.notify_enabled && live.memory_enabled);
     }
 
     /// `browser_eval` is reported as a switch of its own so both surfaces that

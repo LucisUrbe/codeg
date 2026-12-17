@@ -437,6 +437,38 @@ mod tests {
         }
     }
 
+    #[async_trait]
+    impl crate::acp::utility_tools::UtilityToolsAccess for Stub {
+        async fn web_search(
+            &self,
+            _ctx: crate::acp::utility_tools::UtilityContext,
+            _req: crate::acp::utility_tools::WebSearchRequest,
+        ) -> crate::acp::utility_tools::WebSearchOutcome {
+            crate::acp::utility_tools::WebSearchOutcome::error(None, None, "stub")
+        }
+        async fn web_fetch(
+            &self,
+            _ctx: crate::acp::utility_tools::UtilityContext,
+            _req: crate::acp::utility_tools::WebFetchRequest,
+        ) -> crate::acp::utility_tools::WebFetchOutcome {
+            crate::acp::utility_tools::WebFetchOutcome::error(None, "stub")
+        }
+        async fn send_notification(
+            &self,
+            _ctx: crate::acp::utility_tools::UtilityContext,
+            _req: crate::acp::utility_tools::NotifyRequest,
+        ) -> crate::acp::utility_tools::NotifyOutcome {
+            crate::acp::utility_tools::NotifyOutcome::refused("stub")
+        }
+        async fn memory(
+            &self,
+            _ctx: crate::acp::utility_tools::UtilityContext,
+            req: crate::acp::utility_tools::MemoryRequest,
+        ) -> crate::acp::utility_tools::MemoryOutcome {
+            crate::acp::utility_tools::MemoryOutcome::error(Some(req.action), "stub")
+        }
+    }
+
     /// A temp directory short enough to bind a socket inside, whatever the
     /// ambient `$TMPDIR` happens to be.
     ///
@@ -503,6 +535,7 @@ mod tests {
             Arc::new(Stub),
             Arc::new(crate::acp::computer_tools::NoComputerDesktop),
             Arc::new(crate::acp::result_tool::NoResultTool),
+            Arc::new(Stub),
         );
         DelegationService::new(listener, socket_path)
     }
