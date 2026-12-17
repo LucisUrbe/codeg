@@ -12,7 +12,7 @@ import {
   countUnifiedDiffLineChanges,
   estimateChangedLineStats,
 } from "@/lib/line-change-stats"
-import { FilePenLine, Plane, Timer } from "lucide-react"
+import { FilePenLine, ListChecks, Plane, Timer } from "lucide-react"
 import { useTokenOutputSpeed } from "@/hooks/use-token-output-speed"
 
 interface LiveTurnStatsProps {
@@ -319,8 +319,8 @@ export function extractLiveEditStats(message: LiveMessage): LiveEditStats {
  * header, a shimmer on the step, a turning ring at the foot of its rail), so
  * this row carries neither a word for it nor a pulsing mark.
  *
- * Narrow, the row sheds the edit figures first, then the speed; the time and
- * the trailing chip stay.
+ * Narrow, the row sheds the edit figures only; the time, the live step count,
+ * the output speed and the trailing chip always stay visible.
  */
 export function LiveTurnStats({
   message,
@@ -357,6 +357,14 @@ function LiveTurnFigures({
     Math.max(0, Math.floor((Date.now() - message.startedAt) / 1_000))
   )
   const editStats = useMemo(() => extractLiveEditStats(message), [message])
+  const toolCallCount = useMemo(
+    () =>
+      message.content.reduce(
+        (count, block) => count + (block.type === "tool_call" ? 1 : 0),
+        0
+      ),
+    [message]
+  )
   const tps = useTokenOutputSpeed(message, paused)
   const compactNumberFormatter = useMemo(
     () =>
@@ -403,14 +411,21 @@ function LiveTurnFigures({
           </span>
         </>
       )}
+      {toolCallCount > 0 && (
+        <>
+          <span className="text-border leading-none">|</span>
+          <span className="inline-flex items-center gap-1 leading-none tabular-nums">
+            <ListChecks className="h-3 w-3 shrink-0" />
+            {t("steps", { count: toolCallCount })}
+          </span>
+        </>
+      )}
       {tps != null && (
         <>
-          <span className="hidden text-border leading-none @[30rem]/turnstats:inline">
-            |
-          </span>
+          <span className="text-border leading-none">|</span>
           {/* `tabular-nums` so the digits stop shimmering as the rate moves. */}
           <span
-            className="hidden items-center gap-1 leading-none tabular-nums @[30rem]/turnstats:inline-flex"
+            className="inline-flex items-center gap-1 leading-none tabular-nums"
             title={t("outputSpeedTooltip")}
           >
             {/* Name hangs off the icon, matching `ComposerContextUsage` —

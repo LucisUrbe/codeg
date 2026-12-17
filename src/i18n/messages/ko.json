@@ -2703,7 +2703,13 @@
         "cacheRead": "캐시 읽기",
         "cacheWrite": "캐시 쓰기",
         "total": "합계",
-        "cacheHit": "캐시 적중률"
+        "cacheHit": "캐시 적중률",
+        "turnSummary": "현재 / 마지막 턴",
+        "turnElapsed": "경과 시간",
+        "turnSpeed": "속도",
+        "turnCost": "예상 비용",
+        "liveSpeedAria": "예상 출력 속도",
+        "liveSpeedTooltip": "예상 출력 속도(본문 + 사고)"
       },
       "quickActions": {
         "title": "빠른 작업",
@@ -4059,14 +4065,25 @@
         "jumpToPreviousUserMessage": "이전 사용자 메시지로 이동",
         "showMore": "더보기",
         "showLess": "접기",
-        "resizeWidth": "드래그하여 채팅 너비 조정 · 더블 클릭하여 초기화"
+        "resizeWidth": "드래그하여 채팅 너비 조정 · 더블 클릭하여 초기화",
+        "turnStats": "턴 통계",
+        "turnStatsOverall": "전체 요청",
+        "turnStatsElapsed": "경과 시간",
+        "turnStatsModelTime": "모델 시간",
+        "turnStatsToolTime": "도구 시간",
+        "turnStatsAvgFirstToken": "평균 첫 토큰",
+        "turnStatsSteps": "단계",
+        "turnStatsTokens": "토큰",
+        "turnStatsCacheHitRate": "캐시 적중률",
+        "turnStatsCost": "비용"
       },
       "liveTurnStats": {
         "elapsedHours": "{value}시간",
         "elapsedMinutes": "{value}분",
         "elapsedSeconds": "{value}초",
         "outputSpeedAria": "예상 출력 속도",
-        "outputSpeedTooltip": "예상 출력 속도（텍스트 + 추론）"
+        "outputSpeedTooltip": "예상 출력 속도（텍스트 + 추론）",
+        "steps": "{count}단계"
       },
       "jsonTree": {
         "viewRaw": "원본 JSON 보기",

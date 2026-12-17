@@ -2703,7 +2703,13 @@
         "cacheRead": "キャッシュ読み取り",
         "cacheWrite": "キャッシュ書き込み",
         "total": "合計",
-        "cacheHit": "キャッシュヒット率"
+        "cacheHit": "キャッシュヒット率",
+        "turnSummary": "現在 / 前回のターン",
+        "turnElapsed": "経過時間",
+        "turnSpeed": "速度",
+        "turnCost": "推定コスト",
+        "liveSpeedAria": "推定出力速度",
+        "liveSpeedTooltip": "推定出力速度（本文 + 思考）"
       },
       "quickActions": {
         "title": "クイック操作",
@@ -4059,14 +4065,25 @@
         "jumpToPreviousUserMessage": "前のユーザーメッセージへ",
         "showMore": "もっと見る",
         "showLess": "折りたたむ",
-        "resizeWidth": "ドラッグでチャット幅を調整 · ダブルクリックで元に戻す"
+        "resizeWidth": "ドラッグでチャット幅を調整 · ダブルクリックで元に戻す",
+        "turnStats": "ターン統計",
+        "turnStatsOverall": "リクエスト全体",
+        "turnStatsElapsed": "経過時間",
+        "turnStatsModelTime": "モデル時間",
+        "turnStatsToolTime": "ツール時間",
+        "turnStatsAvgFirstToken": "平均初回トークン",
+        "turnStatsSteps": "ステップ",
+        "turnStatsTokens": "トークン",
+        "turnStatsCacheHitRate": "キャッシュヒット率",
+        "turnStatsCost": "コスト"
       },
       "liveTurnStats": {
         "elapsedHours": "{value}時間",
         "elapsedMinutes": "{value}分",
         "elapsedSeconds": "{value}秒",
         "outputSpeedAria": "推定出力速度",
-        "outputSpeedTooltip": "推定出力速度（テキスト + 思考）"
+        "outputSpeedTooltip": "推定出力速度（テキスト + 思考）",
+        "steps": "{count} ステップ"
       },
       "jsonTree": {
         "viewRaw": "生の JSON を表示",

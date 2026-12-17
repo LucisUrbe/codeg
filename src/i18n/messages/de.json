@@ -2703,7 +2703,13 @@
         "cacheRead": "Cache lesen",
         "cacheWrite": "Cache schreiben",
         "total": "Gesamt",
-        "cacheHit": "Cache-Trefferquote"
+        "cacheHit": "Cache-Trefferquote",
+        "turnSummary": "Aktueller / Letzter Turn",
+        "turnElapsed": "Verstrichene Zeit",
+        "turnSpeed": "Geschwindigkeit",
+        "turnCost": "Geschätzte Kosten",
+        "liveSpeedAria": "Geschätzte Ausgabegeschwindigkeit",
+        "liveSpeedTooltip": "Geschätzte Ausgabegeschwindigkeit (Text + Denken)"
       },
       "quickActions": {
         "title": "Schnellaktionen",
@@ -4059,14 +4065,25 @@
         "jumpToPreviousUserMessage": "Zur Benutzernachricht springen",
         "showMore": "Mehr anzeigen",
         "showLess": "Weniger anzeigen",
-        "resizeWidth": "Ziehen, um die Chat-Breite zu ändern · Doppelklick zum Zurücksetzen"
+        "resizeWidth": "Ziehen, um die Chat-Breite zu ändern · Doppelklick zum Zurücksetzen",
+        "turnStats": "Turn-Statistik",
+        "turnStatsOverall": "Gesamtanfrage",
+        "turnStatsElapsed": "Verstrichene Zeit",
+        "turnStatsModelTime": "Modellzeit",
+        "turnStatsToolTime": "Tool-Zeit",
+        "turnStatsAvgFirstToken": "Ø erstes Token",
+        "turnStatsSteps": "Schritte",
+        "turnStatsTokens": "Token",
+        "turnStatsCacheHitRate": "Cache-Trefferrate",
+        "turnStatsCost": "Kosten"
       },
       "liveTurnStats": {
         "elapsedHours": "{value} Std",
         "elapsedMinutes": "{value} Min",
         "elapsedSeconds": "{value} Sek",
         "outputSpeedAria": "Geschätzte Ausgabegeschwindigkeit",
-        "outputSpeedTooltip": "Geschätzte Ausgabegeschwindigkeit (Text + Denken)"
+        "outputSpeedTooltip": "Geschätzte Ausgabegeschwindigkeit (Text + Denken)",
+        "steps": "{count, plural, one {# Schritt} other {# Schritte}}"
       },
       "jsonTree": {
         "viewRaw": "Rohes JSON anzeigen",

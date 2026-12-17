@@ -2703,7 +2703,13 @@
         "cacheRead": "Cache Read",
         "cacheWrite": "Cache Write",
         "total": "Total",
-        "cacheHit": "Cache Hit Rate"
+        "cacheHit": "Cache Hit Rate",
+        "turnSummary": "Current / Last Turn",
+        "turnElapsed": "Elapsed",
+        "turnSpeed": "Speed",
+        "turnCost": "Est. cost",
+        "liveSpeedAria": "Estimated output speed",
+        "liveSpeedTooltip": "Estimated output speed (text + thinking)"
       },
       "quickActions": {
         "title": "Quick actions",
@@ -4059,14 +4065,25 @@
         "jumpToPreviousUserMessage": "Jump to user message",
         "showMore": "Show more",
         "showLess": "Show less",
-        "resizeWidth": "Drag to resize the chat width · double-click to reset"
+        "resizeWidth": "Drag to resize the chat width · double-click to reset",
+        "turnStats": "Turn stats",
+        "turnStatsOverall": "Overall request",
+        "turnStatsElapsed": "Elapsed",
+        "turnStatsModelTime": "Model time",
+        "turnStatsToolTime": "Tool time",
+        "turnStatsAvgFirstToken": "Avg first token",
+        "turnStatsSteps": "Steps",
+        "turnStatsTokens": "Tokens",
+        "turnStatsCacheHitRate": "Cache hit rate",
+        "turnStatsCost": "Cost"
       },
       "liveTurnStats": {
         "elapsedHours": "{value}h",
         "elapsedMinutes": "{value}m",
         "elapsedSeconds": "{value}s",
         "outputSpeedAria": "Estimated output speed",
-        "outputSpeedTooltip": "Estimated output speed (text + thinking)"
+        "outputSpeedTooltip": "Estimated output speed (text + thinking)",
+        "steps": "{count, plural, one {# step} other {# steps}}"
       },
       "jsonTree": {
         "viewRaw": "Show raw JSON",

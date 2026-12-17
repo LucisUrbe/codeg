@@ -5,6 +5,7 @@ import {
   ArrowUpToLine,
   BrainCog,
   CheckIcon,
+  ChevronRight,
   Coins,
   CopyIcon,
   ListTodo,
@@ -24,6 +25,14 @@ import { useArrivedOnCompletion } from "@/hooks/use-chat-motion"
 import { useModelLabel } from "@/components/message/model-label-context"
 import { useCreateTaskFromMessage } from "./use-create-task-from-message"
 import { formatTokenCount } from "@/lib/token-format"
+import {
+  computeOverallTokensPerSecond,
+  formatTokenRate,
+  formatTurnDuration,
+  getTurnTelemetry,
+  type TurnTelemetry,
+} from "@/lib/turn-telemetry-store"
+import { TurnStatsBreakdown } from "./turn-stats-breakdown"
 import { cn, copyTextToClipboard } from "@/lib/utils"
 import type { TurnUsage } from "@/lib/types"
 
@@ -52,6 +61,14 @@ interface TurnStatsProps {
   /** "Is this right?" (10.3): have the assistant check this reply. Undefined
    *  hides it — nobody to ask, or nothing stored to check. */
   onCheck?: () => void
+  /** Rendered turn id, used to find recorded live telemetry. */
+  turnId?: string | null
+  /** Conversation id, for the completedAt-window telemetry fallback. */
+  conversationId?: number | null
+  /** Steps computed from the reply's parts; falls back to telemetry.stepCount. */
+  stepCount?: number
+  /** Explicit telemetry override; undefined looks it up from the store. */
+  telemetry?: TurnTelemetry | null
 }
 
 const iconButtonClass =
@@ -70,6 +87,10 @@ export function TurnStats({
   forkDisabled = false,
   forkDisabledReason = "busy",
   onCheck,
+  turnId,
+  conversationId,
+  stepCount = 0,
+  telemetry,
 }: TurnStatsProps) {
   const locale = useLocale()
   const t = useTranslations("Folder.chat.messageList")
@@ -79,6 +100,14 @@ export function TurnStats({
   const chatAnimations = useChatAnimationsEnabled()
   const modelLabel = useModelLabel()
   const [isCopied, setIsCopied] = useState(false)
+  const [statsMark, setStatsMark] = useState({
+    turnId: turnId ?? null,
+    open: false,
+  })
+  if (statsMark.turnId !== (turnId ?? null)) {
+    setStatsMark({ turnId: turnId ?? null, open: false })
+  }
+  const statsOpen = statsMark.open
   const timeoutRef = useRef<number>(0)
   const shortTimeFormatter = useMemo(
     () =>
@@ -139,6 +168,37 @@ export function TurnStats({
   // (`CompletedTurnContent`), not here — this row only uses it as a signal that
   // the turn was substantial.
   const hasDuration = typeof duration_ms === "number" && duration_ms > 0
+  const resolvedTelemetry =
+    telemetry !== undefined
+      ? telemetry
+      : isResponseComplete
+        ? getTurnTelemetry({
+            turnId,
+            conversationId,
+            completedAtMs: completedAtDate ? completedAtDate.getTime() : null,
+          })
+        : null
+  const hasMeasurableStats =
+    hasDuration || hasTokenCounts || resolvedTelemetry != null
+  const statsRate = computeOverallTokensPerSecond(
+    usage,
+    duration_ms,
+    resolvedTelemetry
+  )
+  const statsElapsedMs =
+    resolvedTelemetry && resolvedTelemetry.totalDurationMs > 0
+      ? resolvedTelemetry.totalDurationMs
+      : hasDuration
+        ? duration_ms
+        : null
+  const statsSummary = [
+    statsElapsedMs != null && statsElapsedMs > 0
+      ? formatTurnDuration(statsElapsedMs)
+      : null,
+    statsRate != null ? formatTokenRate(statsRate) : null,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(" · ")
   const hasCompletedAt = Boolean(completedLabel)
   // Usage OR duration: some agents (Cursor) never report per-turn token
   // usage, but a turn that took real time is still a substantial reply
@@ -180,212 +240,254 @@ export function TurnStats({
   const arrived = useArrivedOnCompletion(isResponseComplete)
 
   if (!isResponseComplete) return null
-  // Deliberately not gated on `hasDuration`: nothing in this row renders a
-  // duration any more, so a turn carrying only one would open an empty row.
-  if (!hasCopy && !hasUsage && !hasCompletedAt && !hasJump && !onForkFromHere)
+  // A turn carrying only a duration is still a substantial reply: it opens the
+  // row for its "Turn stats" disclosure (or jump affordance) rather than
+  // rendering nothing.
+  if (
+    !hasCopy &&
+    !hasUsage &&
+    !hasCompletedAt &&
+    !hasJump &&
+    !onForkFromHere &&
+    !hasMeasurableStats
+  )
     return null
 
   return (
-    <div
-      className={cn(
-        "mt-2 -ms-[0.3125rem] flex items-center justify-start gap-1 text-xs text-muted-foreground",
-        arrived && "chat-enter"
-      )}
-    >
-      <TooltipProvider delayDuration={150}>
-        {hasCopy && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={handleCopy}
-                className={iconButtonClass}
-                aria-label={isCopied ? t("copied") : t("copyMessage")}
-              >
-                {isCopied ? (
-                  <CheckIcon aria-hidden="true" className="h-3.5 w-3.5" />
-                ) : (
-                  <CopyIcon aria-hidden="true" className="h-3.5 w-3.5" />
-                )}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="top">
-              {isCopied ? t("copied") : t("copyMessage")}
-            </TooltipContent>
-          </Tooltip>
-        )}
-        {hasCopy && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={handleCreateTask}
-                className={iconButtonClass}
-                aria-label={tTasks("createFromMessage")}
-              >
-                <ListTodo aria-hidden="true" className="h-3.5 w-3.5" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="top">
-              {tTasks("createFromMessage")}
-            </TooltipContent>
-          </Tooltip>
-        )}
-        {hasCopy && onCheck && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={onCheck}
-                className={iconButtonClass}
-                aria-label={tCheck("action")}
-                data-check-message
-              >
-                <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="top">{tCheck("action")}</TooltipContent>
-          </Tooltip>
-        )}
-        {onForkFromHere && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              {/* `aria-disabled`, deliberately NOT the native `disabled`: a
+    <div className={cn("mt-2 -ms-[0.3125rem]", arrived && "chat-enter")}>
+      <div className="flex items-center justify-start gap-1 text-xs text-muted-foreground">
+        <TooltipProvider delayDuration={150}>
+          {hasCopy && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className={iconButtonClass}
+                  aria-label={isCopied ? t("copied") : t("copyMessage")}
+                >
+                  {isCopied ? (
+                    <CheckIcon aria-hidden="true" className="h-3.5 w-3.5" />
+                  ) : (
+                    <CopyIcon aria-hidden="true" className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="top">
+                {isCopied ? t("copied") : t("copyMessage")}
+              </TooltipContent>
+            </Tooltip>
+          )}
+          {hasCopy && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={handleCreateTask}
+                  className={iconButtonClass}
+                  aria-label={tTasks("createFromMessage")}
+                >
+                  <ListTodo aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="top">
+                {tTasks("createFromMessage")}
+              </TooltipContent>
+            </Tooltip>
+          )}
+          {hasCopy && onCheck && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={onCheck}
+                  className={iconButtonClass}
+                  aria-label={tCheck("action")}
+                  data-check-message
+                >
+                  <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="top">{tCheck("action")}</TooltipContent>
+            </Tooltip>
+          )}
+          {onForkFromHere && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                {/* `aria-disabled`, deliberately NOT the native `disabled`: a
                   disabled element receives no pointer events, so the tooltip —
                   the only thing that says WHY the button is dead — would never
                   open. Staying focusable also keeps it reachable by keyboard. */}
-              <button
-                type="button"
-                onClick={forkDisabled ? undefined : onForkFromHere}
-                aria-disabled={forkDisabled || undefined}
-                className={cn(
-                  iconButtonClass,
-                  forkDisabled &&
-                    "cursor-not-allowed opacity-50 hover:bg-transparent hover:text-muted-foreground"
-                )}
-                aria-label={t("forkFromHere")}
-              >
-                <Split aria-hidden="true" className="h-3.5 w-3.5" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="top">
-              {forkDisabled
-                ? forkDisabledReason === "unnamed"
-                  ? t("forkNotReady")
-                  : t("forkBusy")
-                : t("forkFromHere")}
-            </TooltipContent>
-          </Tooltip>
-        )}
-        {displayModels.length > 0 && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                className={cn(iconButtonClass, "cursor-default")}
-                aria-label={t("model")}
-              >
-                <BrainCog aria-hidden="true" className="h-3.5 w-3.5" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="top" className="max-w-xs break-words">
-              <span className="font-medium" translate="no">
-                {displayModels.join(", ")}
-              </span>
-            </TooltipContent>
-          </Tooltip>
-        )}
-        {hasTokenCounts && usage && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                className={cn(iconButtonClass, "cursor-default")}
-                aria-label={t("tokenStats")}
-              >
-                <Coins aria-hidden="true" className="h-3.5 w-3.5" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="top" className="max-w-xs">
-              <div className="flex flex-col gap-0.5">
-                <div className="flex justify-between gap-3">
-                  <span>{t("tokenInput")}</span>
-                  <span className="font-mono tabular-nums">
-                    {formatTokenCount(usage.input_tokens)}
-                  </span>
-                </div>
-                {/* An agent that reports no output split at all would otherwise
+                <button
+                  type="button"
+                  onClick={forkDisabled ? undefined : onForkFromHere}
+                  aria-disabled={forkDisabled || undefined}
+                  className={cn(
+                    iconButtonClass,
+                    forkDisabled &&
+                      "cursor-not-allowed opacity-50 hover:bg-transparent hover:text-muted-foreground"
+                  )}
+                  aria-label={t("forkFromHere")}
+                >
+                  <Split aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="top">
+                {forkDisabled
+                  ? forkDisabledReason === "unnamed"
+                    ? t("forkNotReady")
+                    : t("forkBusy")
+                  : t("forkFromHere")}
+              </TooltipContent>
+            </Tooltip>
+          )}
+          {displayModels.length > 0 && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  className={cn(iconButtonClass, "cursor-default")}
+                  aria-label={t("model")}
+                >
+                  <BrainCog aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="top" className="max-w-xs break-words">
+                <span className="font-medium" translate="no">
+                  {displayModels.join(", ")}
+                </span>
+              </TooltipContent>
+            </Tooltip>
+          )}
+          {hasTokenCounts && usage && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  className={cn(iconButtonClass, "cursor-default")}
+                  aria-label={t("tokenStats")}
+                >
+                  <Coins aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="top" className="max-w-xs">
+                <div className="flex flex-col gap-0.5">
+                  <div className="flex justify-between gap-3">
+                    <span>{t("tokenInput")}</span>
+                    <span className="font-mono tabular-nums">
+                      {formatTokenCount(usage.input_tokens)}
+                    </span>
+                  </div>
+                  {/* An agent that reports no output split at all would otherwise
                     show a misleading "Output: 0" row. Symmetric with the cache
                     rows' `> 0` gating below. */}
-                {usage.output_tokens > 0 && (
-                  <div className="flex justify-between gap-3">
-                    <span>{t("tokenOutput")}</span>
-                    <span className="font-mono tabular-nums">
-                      {formatTokenCount(usage.output_tokens)}
-                    </span>
-                  </div>
-                )}
-                {usage.cache_read_input_tokens > 0 && (
-                  <div className="flex justify-between gap-3">
-                    <span>{t("tokenCacheRead")}</span>
-                    <span className="font-mono tabular-nums">
-                      {formatTokenCount(usage.cache_read_input_tokens)}
-                    </span>
-                  </div>
-                )}
-                {usage.cache_creation_input_tokens > 0 && (
-                  <div className="flex justify-between gap-3">
-                    <span>{t("tokenCacheWrite")}</span>
-                    <span className="font-mono tabular-nums">
-                      {formatTokenCount(usage.cache_creation_input_tokens)}
-                    </span>
-                  </div>
-                )}
-              </div>
-            </TooltipContent>
-          </Tooltip>
+                  {usage.output_tokens > 0 && (
+                    <div className="flex justify-between gap-3">
+                      <span>{t("tokenOutput")}</span>
+                      <span className="font-mono tabular-nums">
+                        {formatTokenCount(usage.output_tokens)}
+                      </span>
+                    </div>
+                  )}
+                  {usage.cache_read_input_tokens > 0 && (
+                    <div className="flex justify-between gap-3">
+                      <span>{t("tokenCacheRead")}</span>
+                      <span className="font-mono tabular-nums">
+                        {formatTokenCount(usage.cache_read_input_tokens)}
+                      </span>
+                    </div>
+                  )}
+                  {usage.cache_creation_input_tokens > 0 && (
+                    <div className="flex justify-between gap-3">
+                      <span>{t("tokenCacheWrite")}</span>
+                      <span className="font-mono tabular-nums">
+                        {formatTokenCount(usage.cache_creation_input_tokens)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </TooltipContent>
+            </Tooltip>
+          )}
+          {hasJump && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={handleJump}
+                  className={iconButtonClass}
+                  aria-label={t("jumpToPreviousUserMessage")}
+                >
+                  <ArrowUpToLine aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="top">
+                {t("jumpToPreviousUserMessage")}
+              </TooltipContent>
+            </Tooltip>
+          )}
+          {hasCompletedAt && completedTooltip && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  className="inline-flex h-6 cursor-default items-center rounded-4xl px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                  aria-label={`${t("completedAt")}: ${completedTooltip}`}
+                >
+                  <span aria-hidden="true">{completedLabel}</span>
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="top">
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-muted-foreground">
+                    {t("completedAt")}
+                  </span>
+                  <span className="font-mono tabular-nums">
+                    {completedTooltip}
+                  </span>
+                </div>
+              </TooltipContent>
+            </Tooltip>
+          )}
+        </TooltipProvider>
+        {hasMeasurableStats && (
+          <button
+            type="button"
+            onClick={() =>
+              setStatsMark((current) => ({
+                turnId: current.turnId,
+                open: !current.open,
+              }))
+            }
+            aria-expanded={statsOpen}
+            className="inline-flex h-6 items-center gap-1 rounded-4xl px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          >
+            <ChevronRight
+              aria-hidden="true"
+              className={cn(
+                "h-3.5 w-3.5 transition-transform",
+                statsOpen && "rotate-90"
+              )}
+            />
+            <span>{t("turnStats")}</span>
+            {statsSummary ? (
+              <span className="tabular-nums text-muted-foreground/80">
+                {statsSummary}
+              </span>
+            ) : null}
+          </button>
         )}
-        {hasJump && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={handleJump}
-                className={iconButtonClass}
-                aria-label={t("jumpToPreviousUserMessage")}
-              >
-                <ArrowUpToLine aria-hidden="true" className="h-3.5 w-3.5" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="top">
-              {t("jumpToPreviousUserMessage")}
-            </TooltipContent>
-          </Tooltip>
-        )}
-        {hasCompletedAt && completedTooltip && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                className="inline-flex h-6 cursor-default items-center rounded-4xl px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                aria-label={`${t("completedAt")}: ${completedTooltip}`}
-              >
-                <span aria-hidden="true">{completedLabel}</span>
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="top">
-              <div className="flex flex-col gap-0.5">
-                <span className="text-muted-foreground">
-                  {t("completedAt")}
-                </span>
-                <span className="font-mono tabular-nums">
-                  {completedTooltip}
-                </span>
-              </div>
-            </TooltipContent>
-          </Tooltip>
-        )}
-      </TooltipProvider>
+      </div>
+      {statsOpen && hasMeasurableStats && (
+        <TurnStatsBreakdown
+          usage={usage}
+          durationMs={duration_ms}
+          telemetry={resolvedTelemetry}
+          stepCount={stepCount}
+          model={model}
+          models={models}
+        />
+      )}
     </div>
   )
 }

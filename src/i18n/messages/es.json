@@ -2703,7 +2703,13 @@
         "cacheRead": "Lectura de caché",
         "cacheWrite": "Escritura de caché",
         "total": "Total de tokens",
-        "cacheHit": "Tasa de aciertos de caché"
+        "cacheHit": "Tasa de aciertos de caché",
+        "turnSummary": "Turno actual / último",
+        "turnElapsed": "Tiempo transcurrido",
+        "turnSpeed": "Velocidad",
+        "turnCost": "Coste estimado",
+        "liveSpeedAria": "Velocidad de salida estimada",
+        "liveSpeedTooltip": "Velocidad de salida estimada (texto + razonamiento)"
       },
       "quickActions": {
         "title": "Acciones rápidas",
@@ -4059,14 +4065,25 @@
         "jumpToPreviousUserMessage": "Ir al mensaje del usuario",
         "showMore": "Mostrar más",
         "showLess": "Mostrar menos",
-        "resizeWidth": "Arrastra para cambiar el ancho del chat · doble clic para restablecer"
+        "resizeWidth": "Arrastra para cambiar el ancho del chat · doble clic para restablecer",
+        "turnStats": "Estadísticas del turno",
+        "turnStatsOverall": "Solicitud total",
+        "turnStatsElapsed": "Tiempo transcurrido",
+        "turnStatsModelTime": "Tiempo de modelo",
+        "turnStatsToolTime": "Tiempo de herramientas",
+        "turnStatsAvgFirstToken": "Media del primer token",
+        "turnStatsSteps": "Pasos",
+        "turnStatsTokens": "Tokens",
+        "turnStatsCacheHitRate": "Tasa de acierto de caché",
+        "turnStatsCost": "Coste"
       },
       "liveTurnStats": {
         "elapsedHours": "{value} h",
         "elapsedMinutes": "{value} min",
         "elapsedSeconds": "{value} s",
         "outputSpeedAria": "Velocidad de salida estimada",
-        "outputSpeedTooltip": "Velocidad de salida estimada (texto + razonamiento)"
+        "outputSpeedTooltip": "Velocidad de salida estimada (texto + razonamiento)",
+        "steps": "{count, plural, one {# paso} other {# pasos}}"
       },
       "jsonTree": {
         "viewRaw": "Ver JSON sin formato",

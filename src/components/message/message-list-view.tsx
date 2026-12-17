@@ -45,6 +45,7 @@ import {
   type UserResourceDisplay,
 } from "@/lib/adapters/ai-elements-adapter"
 import { TurnStats } from "./turn-stats"
+import { computeTurnStepCount } from "./turn-stats-breakdown"
 import { LiveTurnStats } from "./live-turn-stats"
 import { LiveRunsChip, type LiveRunsList } from "./live-runs-chip"
 import { SlideSlot } from "./slide-slot"
@@ -1485,8 +1486,11 @@ const HistoricalMessageGroup = memo(function HistoricalMessageGroup({
   onEditUserTurn,
   editable = false,
   editDisabled = false,
+  conversationId = null,
 }: {
   group: ResolvedMessageGroup
+  /** Persisted DB conversation id, for completedAt-window telemetry lookup. */
+  conversationId?: number | null
   dimmed?: boolean
   showStats?: boolean
   previousUserIndex?: number | null
@@ -1519,6 +1523,10 @@ const HistoricalMessageGroup = memo(function HistoricalMessageGroup({
   const [risesIn] = useState(dimmed && group.role === "user")
   const [editing, setEditing] = useState(false)
   const checks = useMessageChecks()
+  const stepCount = useMemo(
+    () => (isResponseComplete ? computeTurnStepCount(group.parts) : 0),
+    [group.parts, isResponseComplete]
+  )
   if (group.role === "system") {
     // A failed turn's line is the agent's account of the failure, not a
     // message the system sent: it closes the round in place, unboxed.
@@ -1626,6 +1634,9 @@ const HistoricalMessageGroup = memo(function HistoricalMessageGroup({
           // long reply's prose on every batch while it streams bought nothing.
           copyText={replyText}
           completedAt={group.completed_at}
+          turnId={group.id}
+          conversationId={conversationId}
+          stepCount={stepCount}
           forkDisabled={forkDisabled || forkPointUnnamed}
           forkDisabledReason={forkPointUnnamed ? "unnamed" : "busy"}
           onForkFromHere={
@@ -2179,6 +2190,9 @@ export function MessageListView({
   // its gate in `conversation-detail-panel`), and every reply's footer says
   // "not right now" instead of dropping its button and shifting the icon row.
   const forkBusy = connStatus === "prompting"
+  // Same id the connections layer files telemetry under: the DB row id when
+  // known (a draft runtime session key can stay virtual/negative for its life).
+  const telemetryConversationId = turnAgent.conversationId
   // The conversation's first user message is the one no rewind can reach.
   // Only knowable while the window starts at the top: a paged window's first
   // user turn is not the conversation's.
@@ -2226,6 +2240,7 @@ export function MessageListView({
                 isThreadTail={item.isThreadTail}
                 previousUserGroup={item.previousUserGroup}
                 checkKey={item.key}
+                conversationId={telemetryConversationId}
                 onEditUserTurn={onEditUserTurn}
                 editable={
                   item.group.role === "user" &&
@@ -2273,6 +2288,7 @@ export function MessageListView({
       handleRoundOpenChange,
       onForkFromTurn,
       forkBusy,
+      telemetryConversationId,
       onEditUserTurn,
       firstUserTurnId,
     ]
