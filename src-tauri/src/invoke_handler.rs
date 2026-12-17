@@ -566,6 +566,11 @@ mod group_13 {
     command_group! {
         crate::commands::chat_authoring::get_chat_authoring_settings,
         crate::commands::chat_authoring::set_chat_authoring_settings,
+        crate::commands::utility_tools::get_utility_tools_settings,
+        crate::commands::utility_tools::save_utility_tools_settings,
+        crate::commands::utility_tools::get_web_search_settings,
+        crate::commands::utility_tools::save_web_search_settings,
+        crate::commands::utility_tools::test_web_search_provider,
         crate::commands::browser_tools::get_browser_tools_settings,
         crate::commands::browser_tools::set_browser_tools_settings,
         crate::commands::computer_tools::get_computer_tools_settings,

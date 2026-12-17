@@ -36,10 +36,11 @@ use crate::acp::delegation::transport::{
     BrokerComputerSnapshotRequest,
     BrokerComputerVerifyRequest, BrokerComputerWindowsRequest, BrokerCommitFeedbackRequest,
     BrokerFeedbackRequest, BrokerListAssistantsRequest, BrokerMessage, BrokerRequest,
-    BrokerCreateAutomationRequest, BrokerCreateWorkTaskRequest, BrokerResponse,
-    BrokerResultSchemaRequest, BrokerResumeTaskRequest, BrokerSessionRequest,
-    BrokerStatusRequest, BrokerSteerTaskRequest, BrokerSubmitResultRequest,
-    BrokerTaskCompleteRequest, BrokerTaskProgressRequest,
+    BrokerCreateAutomationRequest, BrokerCreateWorkTaskRequest, BrokerMemoryRequest,
+    BrokerNotifyRequest, BrokerResponse, BrokerResultSchemaRequest, BrokerResumeTaskRequest,
+    BrokerSessionRequest, BrokerStatusRequest, BrokerSteerTaskRequest,
+    BrokerSubmitResultRequest, BrokerTaskCompleteRequest, BrokerTaskProgressRequest,
+    BrokerWebFetchRequest, BrokerWebSearchRequest,
 };
 use crate::acp::delegation::assistants::assistant_not_found_message;
 use crate::acp::delegation::types::{
@@ -52,6 +53,10 @@ use crate::acp::question::{QuestionOutcome, SessionQuestionAccess};
 #[cfg(unix)]
 use crate::acp::scratch_dir::{is_inside_sweep_scope, SUN_PATH_CAP};
 use crate::acp::chat_authoring::{AuthoringContext, AuthoringOutcome, ChatAuthoringAccess};
+use crate::acp::utility_tools::{
+    MemoryOutcome, NotifyOutcome, UtilityContext, UtilityToolsAccess, WebFetchOutcome,
+    WebSearchOutcome,
+};
 use crate::acp::result_tool::ResultToolAccess;
 use crate::acp::session_info::{SessionInfo, SessionInfoAccess};
 use crate::acp::work_task_tools::{TaskReportAck, WorkTaskToolAccess};
@@ -187,6 +192,10 @@ pub struct DelegationListener {
     /// on the root connection of a `codeg-cli` run given `--output-schema`.
     /// Same token → parent-connection scoping as the delegation arms.
     pub results: Arc<dyn ResultToolAccess>,
+    /// Utility tools (`web_search` / `web_fetch` / `send_notification` /
+    /// `memory`). Like the authoring impl it re-checks its feature flags at
+    /// call time, and resolves project memory against the token's working dir.
+    pub utility_tools: Arc<dyn UtilityToolsAccess>,
 }
 
 impl DelegationListener {
@@ -203,6 +212,7 @@ impl DelegationListener {
         browser: Arc<dyn BrowserToolAccess>,
         computer: Arc<dyn ComputerToolAccess>,
         results: Arc<dyn ResultToolAccess>,
+        utility_tools: Arc<dyn UtilityToolsAccess>,
     ) -> Arc<Self> {
         Arc::new(Self {
             broker,
@@ -216,6 +226,7 @@ impl DelegationListener {
             browser,
             computer,
             results,
+            utility_tools,
         })
     }
 
@@ -647,6 +658,10 @@ impl DelegationListener {
             BrokerMessage::CreateWorkTask(req) => {
                 authoring_response(self.process_create_work_task(req).await)?
             }
+            BrokerMessage::WebSearch(req) => utility_response(self.process_web_search(req).await)?,
+            BrokerMessage::WebFetch(req) => utility_response(self.process_web_fetch(req).await)?,
+            BrokerMessage::Notify(req) => utility_response(self.process_notify(req).await)?,
+            BrokerMessage::Memory(req) => utility_response(self.process_memory(req).await)?,
             BrokerMessage::PersonalAgent(req) if req.tool == "dispatch_wait" => {
                 // The one personal-agent tool that waits (for news of the
                 // assistant's work, a bounded while). It changes nothing —
@@ -1463,6 +1478,49 @@ impl DelegationListener {
         self.authoring.create_work_task(ctx, req.spec).await
     }
 
+    /// Resolve the caller's [`UtilityContext`] from its per-launch token. The
+    /// working directory drives project-scoped memory; the parent connection
+    /// id is the session key for search-provider affinity.
+    async fn utility_context(&self, token: &str) -> Option<UtilityContext> {
+        let entry = self.tokens.lookup(token).await?;
+        Some(UtilityContext {
+            working_dir: entry.working_dir,
+            session_key: entry.parent_connection_id,
+        })
+    }
+
+    async fn process_web_search(&self, req: BrokerWebSearchRequest) -> WebSearchOutcome {
+        let Some(ctx) = self.utility_context(&req.token).await else {
+            return WebSearchOutcome::error(
+                req.spec.provider.clone(),
+                Some(req.spec.query.clone()),
+                "invalid token",
+            );
+        };
+        self.utility_tools.web_search(ctx, req.spec).await
+    }
+
+    async fn process_web_fetch(&self, req: BrokerWebFetchRequest) -> WebFetchOutcome {
+        let Some(ctx) = self.utility_context(&req.token).await else {
+            return WebFetchOutcome::error(Some(req.spec.url), "invalid token");
+        };
+        self.utility_tools.web_fetch(ctx, req.spec).await
+    }
+
+    async fn process_notify(&self, req: BrokerNotifyRequest) -> NotifyOutcome {
+        let Some(ctx) = self.utility_context(&req.token).await else {
+            return NotifyOutcome::refused("invalid token");
+        };
+        self.utility_tools.send_notification(ctx, req.spec).await
+    }
+
+    async fn process_memory(&self, req: BrokerMemoryRequest) -> MemoryOutcome {
+        let Some(ctx) = self.utility_context(&req.token).await else {
+            return MemoryOutcome::error(Some(req.spec.action), "invalid token");
+        };
+        self.utility_tools.memory(ctx, req.spec).await
+    }
+
     /// Validate the token and hand the call to the personal agent's engine,
     /// which answers only its own current connection. The socket is gated by
     /// the token alone and `--features` is a string in the agent's MCP config,
@@ -1813,6 +1871,15 @@ fn task_ack_response(ack: TaskReportAck) -> std::io::Result<BrokerResponse> {
 /// `CreateAutomation` / `CreateWorkTask` arms — the companion renders it into
 /// the tool result.
 fn authoring_response(outcome: AuthoringOutcome) -> std::io::Result<BrokerResponse> {
+    Ok(BrokerResponse {
+        outcome: serde_json::to_value(&outcome).map_err(|e| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, format!("encode: {e}"))
+        })?,
+    })
+}
+
+/// Serialize a utility-tool outcome into a [`BrokerResponse`].
+fn utility_response<T: serde::Serialize>(outcome: T) -> std::io::Result<BrokerResponse> {
     Ok(BrokerResponse {
         outcome: serde_json::to_value(&outcome).map_err(|e| {
             std::io::Error::new(std::io::ErrorKind::InvalidData, format!("encode: {e}"))
@@ -2337,6 +2404,42 @@ mod tests {
         }
     }
 
+    use crate::acp::utility_tools::{
+        MemoryRequest, MemoryOutcome, NotifyOutcome, NotifyRequest, UtilityContext,
+        UtilityToolsAccess, WebFetchOutcome, WebFetchRequest, WebSearchOutcome, WebSearchRequest,
+    };
+
+    /// Records the context + request for utility-tool tests and answers with a
+    /// canned outcome.
+    #[derive(Default)]
+    struct StubUtilityTools {
+        web_searches: tokio::sync::Mutex<Vec<(UtilityContext, WebSearchRequest)>>,
+    }
+    #[async_trait]
+    impl UtilityToolsAccess for StubUtilityTools {
+        async fn web_search(
+            &self,
+            ctx: UtilityContext,
+            req: WebSearchRequest,
+        ) -> WebSearchOutcome {
+            self.web_searches.lock().await.push((ctx, req));
+            WebSearchOutcome::success("exa".into(), "q".into(), Vec::new(), None)
+        }
+        async fn web_fetch(&self, _ctx: UtilityContext, _req: WebFetchRequest) -> WebFetchOutcome {
+            WebFetchOutcome::error(None, "stub")
+        }
+        async fn send_notification(
+            &self,
+            _ctx: UtilityContext,
+            _req: NotifyRequest,
+        ) -> NotifyOutcome {
+            NotifyOutcome::refused("stub")
+        }
+        async fn memory(&self, _ctx: UtilityContext, _req: MemoryRequest) -> MemoryOutcome {
+            MemoryOutcome::error(None, "stub")
+        }
+    }
+
     use tokio::sync::oneshot;
 
     async fn make_broker(mock: Arc<MockSpawner>) -> Arc<DelegationBroker> {
@@ -2374,6 +2477,7 @@ mod tests {
             Arc::new(NoBrowserTabs),
             Arc::new(NoComputerDesktop),
             Arc::new(crate::acp::result_tool::NoResultTool),
+            Arc::new(StubUtilityTools::default()),
         )
     }
 
@@ -2399,6 +2503,7 @@ mod tests {
             Arc::new(NoBrowserTabs),
             Arc::new(NoComputerDesktop),
             Arc::new(crate::acp::result_tool::NoResultTool),
+            Arc::new(StubUtilityTools::default()),
         )
     }
 
@@ -2425,6 +2530,7 @@ mod tests {
             Arc::new(NoBrowserTabs),
             Arc::new(NoComputerDesktop),
             Arc::new(crate::acp::result_tool::NoResultTool),
+            Arc::new(StubUtilityTools::default()),
         )
     }
 
@@ -2450,6 +2556,7 @@ mod tests {
             Arc::new(NoBrowserTabs),
             Arc::new(NoComputerDesktop),
             Arc::new(crate::acp::result_tool::NoResultTool),
+            Arc::new(StubUtilityTools::default()),
         )
     }
 
@@ -2477,6 +2584,7 @@ mod tests {
             Arc::new(NoBrowserTabs),
             Arc::new(NoComputerDesktop),
             Arc::new(crate::acp::result_tool::NoResultTool),
+            Arc::new(StubUtilityTools::default()),
         )
     }
 
@@ -2503,6 +2611,7 @@ mod tests {
             browser,
             Arc::new(NoComputerDesktop),
             Arc::new(crate::acp::result_tool::NoResultTool),
+            Arc::new(StubUtilityTools::default()),
         )
     }
 
@@ -3045,6 +3154,7 @@ mod tests {
             Arc::new(NoBrowserTabs),
             Arc::new(NoComputerDesktop),
             Arc::new(crate::acp::result_tool::NoResultTool),
+            Arc::new(StubUtilityTools::default()),
         );
         (broker, listener, task_id)
     }
@@ -4649,6 +4759,7 @@ mod tests {
             Arc::new(NoBrowserTabs),
             computer,
             Arc::new(crate::acp::result_tool::NoResultTool),
+            Arc::new(StubUtilityTools::default()),
         )
     }
 
@@ -5097,6 +5208,7 @@ mod tests {
             Arc::new(NoBrowserTabs),
             Arc::new(NoComputerDesktop),
             results.clone(),
+            Arc::new(StubUtilityTools::default()),
         );
         let ask = |token: &str| {
             BrokerMessage::ResultSchema(BrokerResultSchemaRequest {

@@ -135,6 +135,40 @@ impl codeg_lib::acp::chat_authoring::ChatAuthoringAccess for NoAuthoring {
     }
 }
 
+/// Utility-tools stub: the e2e delegation tests never exercise these arms.
+struct NoUtility;
+#[async_trait::async_trait]
+impl codeg_lib::acp::utility_tools::UtilityToolsAccess for NoUtility {
+    async fn web_search(
+        &self,
+        _ctx: codeg_lib::acp::utility_tools::UtilityContext,
+        _req: codeg_lib::acp::utility_tools::WebSearchRequest,
+    ) -> codeg_lib::acp::utility_tools::WebSearchOutcome {
+        codeg_lib::acp::utility_tools::WebSearchOutcome::error(None, None, "no utility tools")
+    }
+    async fn web_fetch(
+        &self,
+        _ctx: codeg_lib::acp::utility_tools::UtilityContext,
+        _req: codeg_lib::acp::utility_tools::WebFetchRequest,
+    ) -> codeg_lib::acp::utility_tools::WebFetchOutcome {
+        codeg_lib::acp::utility_tools::WebFetchOutcome::error(None, "no utility tools")
+    }
+    async fn send_notification(
+        &self,
+        _ctx: codeg_lib::acp::utility_tools::UtilityContext,
+        _req: codeg_lib::acp::utility_tools::NotifyRequest,
+    ) -> codeg_lib::acp::utility_tools::NotifyOutcome {
+        codeg_lib::acp::utility_tools::NotifyOutcome::refused("no utility tools")
+    }
+    async fn memory(
+        &self,
+        _ctx: codeg_lib::acp::utility_tools::UtilityContext,
+        req: codeg_lib::acp::utility_tools::MemoryRequest,
+    ) -> codeg_lib::acp::utility_tools::MemoryOutcome {
+        codeg_lib::acp::utility_tools::MemoryOutcome::error(Some(req.action), "no utility tools")
+    }
+}
+
 /// Controllable question access for the ask round-trip test: `register_question`
 /// parks a sender keyed by a freshly-minted id; the test pops it via
 /// `take_pending` and resolves it, exactly as a user answering the card would.
@@ -230,6 +264,7 @@ async fn end_to_end_uds_happy_path() {
         Arc::new(codeg_lib::acp::computer_tools::NoComputerDesktop)
             as Arc<dyn codeg_lib::acp::computer_tools::ComputerToolAccess>,
         Arc::new(codeg_lib::acp::result_tool::NoResultTool),
+        Arc::new(NoUtility),
     );
 
     // Freshly-named directory per test — no clashes across test bins.
@@ -353,6 +388,7 @@ async fn end_to_end_uds_batch_status() {
         Arc::new(codeg_lib::acp::computer_tools::NoComputerDesktop)
             as Arc<dyn codeg_lib::acp::computer_tools::ComputerToolAccess>,
         Arc::new(codeg_lib::acp::result_tool::NoResultTool),
+        Arc::new(NoUtility),
     );
 
     let dir = socket_dir();
@@ -446,6 +482,7 @@ async fn end_to_end_uds_invalid_token_rejected() {
         Arc::new(codeg_lib::acp::computer_tools::NoComputerDesktop)
             as Arc<dyn codeg_lib::acp::computer_tools::ComputerToolAccess>,
         Arc::new(codeg_lib::acp::result_tool::NoResultTool),
+        Arc::new(NoUtility),
     );
 
     let dir = socket_dir();
@@ -519,6 +556,7 @@ async fn end_to_end_uds_ask_question_round_trip() {
         Arc::new(codeg_lib::acp::computer_tools::NoComputerDesktop)
             as Arc<dyn codeg_lib::acp::computer_tools::ComputerToolAccess>,
         Arc::new(codeg_lib::acp::result_tool::NoResultTool),
+        Arc::new(NoUtility),
     );
 
     let dir = socket_dir();
@@ -668,6 +706,7 @@ async fn end_to_end_uds_ask_revoked_after_register_declines() {
         Arc::new(codeg_lib::acp::computer_tools::NoComputerDesktop)
             as Arc<dyn codeg_lib::acp::computer_tools::ComputerToolAccess>,
         Arc::new(codeg_lib::acp::result_tool::NoResultTool),
+        Arc::new(NoUtility),
     );
 
     let dir = socket_dir();
@@ -823,6 +862,7 @@ async fn end_to_end_uds_assistant_delegation() {
         Arc::new(codeg_lib::acp::computer_tools::NoComputerDesktop)
             as Arc<dyn codeg_lib::acp::computer_tools::ComputerToolAccess>,
         Arc::new(codeg_lib::acp::result_tool::NoResultTool),
+        Arc::new(NoUtility),
     );
     let dir = socket_dir();
     let socket = dir.path().join("codeg-e2e-assistant.sock");

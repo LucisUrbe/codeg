@@ -269,6 +269,28 @@ pub const COMPUTER_TOOLS_SETTINGS_CHANGED_EVENT: &str = "computer-tools-settings
 /// (`{ "automations_enabled": bool, "work_tasks_enabled": bool }`).
 pub const CHAT_AUTHORING_SETTINGS_CHANGED_EVENT: &str = "chat-authoring-settings://changed";
 
+/// Global side-channel announcing utility-tools enable/disable
+/// (`web_search` / `web_fetch`, `send_notification`, `memory`). Payload:
+/// `UtilityToolsConfig` (`{ "web_enabled": bool, "notify_enabled": bool,
+/// "memory_enabled": bool }`).
+pub const UTILITY_TOOLS_SETTINGS_CHANGED_EVENT: &str = "utility-tools-settings://changed";
+
+/// Global side-channel announcing a web-search router/provider settings save.
+/// Payload is the sanitized `WebSearchSettingsView` (no raw API keys).
+pub const WEB_SEARCH_SETTINGS_CHANGED_EVENT: &str = "web-search-settings://changed";
+
+/// Broadcast when an agent asks to notify the user through the
+/// `send_notification` tool. Server mode has no OS notification backend, so
+/// connected clients render it; desktop also posts the OS notification.
+pub const UTILITY_NOTIFICATION_EVENT: &str = "utility-notification://requested";
+
+/// Payload for [`UTILITY_NOTIFICATION_EVENT`].
+#[derive(Debug, Clone, Serialize)]
+pub struct UtilityNotificationEvent {
+    pub title: String,
+    pub body: String,
+}
+
 /// Announces that the desktop web service started or stopped, from whichever
 /// surface did it — the Settings window, the status-bar toggle, or auto-start
 /// at launch. Every window (each workspace's status bar, an open Settings

@@ -221,6 +221,10 @@ fn desktop_app_state(app: &tauri::AppHandle) -> AppState {
             .state::<crate::acp::computer_tools::ComputerToolsRuntimeConfig>()
             .inner()
             .clone(),
+        utility_tools_config: app
+            .state::<crate::acp::utility_tools::UtilityToolsRuntimeConfig>()
+            .inner()
+            .clone(),
         // Never set here: the desktop's screen is shared from its own
         // window, not by the clients of its web service.
         computer_service: std::sync::OnceLock::new(),

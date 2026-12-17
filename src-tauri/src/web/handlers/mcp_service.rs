@@ -30,6 +30,7 @@ pub async fn get_codeg_mcp_service_status(
             browser: &state.browser_tools_config,
             authoring: &state.chat_authoring_config,
             computer: &state.computer_tools_config,
+            utility: &state.utility_tools_config,
         })
         .await,
     ))
@@ -60,6 +61,7 @@ pub async fn set_codeg_mcp_tool_group(
             browser: &state.browser_tools_config,
             authoring: &state.chat_authoring_config,
             computer: &state.computer_tools_config,
+            utility: &state.utility_tools_config,
         },
         &state.emitter,
         &params.key,

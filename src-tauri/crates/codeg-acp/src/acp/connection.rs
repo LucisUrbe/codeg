@@ -11010,6 +11010,10 @@ pub struct DelegationInjection {
     /// impl, like the browser's — see
     /// [`crate::acp::computer_tools::ComputerToolsRuntimeConfig`].
     pub computer: crate::acp::computer_tools::ComputerToolsRuntimeConfig,
+    /// Hot-swappable utility-tool flags (`web_search` / `web_fetch`,
+    /// `send_notification`, `memory`). Read here to advertise `web` / `notify`
+    /// / `memory`, and re-read at call time by the access impl.
+    pub utility: crate::acp::utility_tools::UtilityToolsRuntimeConfig,
     /// Question registry handle for the teardown cascade. The `run_connection`
     /// cleanup guard calls `cancel_questions_by_parent` through this so a pending
     /// `ask_user_question` is reclaimed synchronously on disconnect, mirroring
@@ -11143,6 +11147,12 @@ struct CompanionFeatureFlags {
     computer_launch: bool,
     /// `computer_clipboard_read` / `computer_clipboard_write`, the same.
     computer_clipboard: bool,
+    /// `web_search` / `web_fetch`, gated by the utility-tools web setting.
+    web: bool,
+    /// `send_notification`, gated by the utility-tools notify setting.
+    notify: bool,
+    /// The unified `memory` tool, gated by the utility-tools memory setting.
+    memory: bool,
 }
 
 /// The `--features` value for a companion launch, or `None` when no group is
@@ -11175,6 +11185,15 @@ fn companion_features_arg(flags: CompanionFeatureFlags) -> Option<String> {
     }
     if flags.taskboard {
         features.push("taskboard");
+    }
+    if flags.web {
+        features.push("web");
+    }
+    if flags.notify {
+        features.push("notify");
+    }
+    if flags.memory {
+        features.push("memory");
     }
     if flags.personal_agent {
         features.push("personal_agent");
@@ -11305,6 +11324,7 @@ where
     // the settings toggles.
     let feedback_enabled = injection.feedback.is_enabled().await;
     let authoring = injection.authoring.snapshot().await;
+    let utility = injection.utility.snapshot().await;
     // Delegation is a THIRD door into the same room as `fs/*` and `terminal/*`:
     // `delegate_to_agent` has codeg spawn a second agent — in codeg's process
     // tree, under ITS own (by default `Default`) policy — and hand its output
@@ -11353,6 +11373,9 @@ where
         result: groups.result,
         automations: authoring.automations_enabled && !groups.personal_agent,
         taskboard: authoring.work_tasks_enabled && !groups.personal_agent,
+        web: utility.web_enabled,
+        notify: utility.notify_enabled,
+        memory: utility.memory_enabled,
         personal_agent: groups.personal_agent,
         // `cfg!` rather than a runtime probe: a browser tab is a native
         // webview owned by this process, and the server binary has no such
@@ -57207,6 +57230,7 @@ mod tests {
             authoring: crate::acp::chat_authoring::ChatAuthoringRuntimeConfig::new(),
             browser: crate::acp::browser_tools::BrowserToolsRuntimeConfig::new(),
             computer: crate::acp::computer_tools::ComputerToolsRuntimeConfig::new(),
+            utility: crate::acp::utility_tools::UtilityToolsRuntimeConfig::new(),
             questions: Arc::new(TestNoQuestions)
                 as Arc<dyn crate::acp::question::SessionQuestionAccess>,
             plan_approvals: Arc::new(TestNoPlanApprovals)
@@ -57502,6 +57526,10 @@ mod tests {
             Some("automations".to_string())
         );
         assert_eq!(only(|f| f.taskboard = true), Some("taskboard".to_string()));
+        // Utility tool groups inject on their own as well.
+        assert_eq!(only(|f| f.web = true), Some("web".to_string()));
+        assert_eq!(only(|f| f.notify = true), Some("notify".to_string()));
+        assert_eq!(only(|f| f.memory = true), Some("memory".to_string()));
         // The browser group too — a user who only shares browser tabs still
         // gets a companion.
         assert_eq!(only(|f| f.browser = true), Some("browser".to_string()));
@@ -57516,6 +57544,9 @@ mod tests {
                 result: true,
                 automations: true,
                 taskboard: true,
+                web: true,
+                notify: true,
+                memory: true,
                 personal_agent: true,
                 browser: true,
                 browser_eval: true,
@@ -57525,7 +57556,8 @@ mod tests {
             }),
             Some(
                 "delegation,feedback,ask,sessions,tasks,result,automations,taskboard,\
-                 personal_agent,browser,browser_eval,computer,computer_launch,computer_clipboard"
+                 web,notify,memory,personal_agent,browser,browser_eval,computer,\
+                 computer_launch,computer_clipboard"
                     .to_string()
             )
         );

@@ -317,6 +317,26 @@ pub fn build_app_router(config: AppRouterConfig) -> Router {
             post(handlers::chat_authoring::set_chat_authoring_settings),
         )
         .route(
+            "/get_utility_tools_settings",
+            post(handlers::utility_tools::get_utility_tools_settings),
+        )
+        .route(
+            "/save_utility_tools_settings",
+            post(handlers::utility_tools::save_utility_tools_settings),
+        )
+        .route(
+            "/get_web_search_settings",
+            post(handlers::utility_tools::get_web_search_settings),
+        )
+        .route(
+            "/save_web_search_settings",
+            post(handlers::utility_tools::save_web_search_settings),
+        )
+        .route(
+            "/test_web_search_provider",
+            post(handlers::utility_tools::test_web_search_provider),
+        )
+        .route(
             "/get_folder_conversation",
             post(handlers::conversations::get_folder_conversation),
         )
