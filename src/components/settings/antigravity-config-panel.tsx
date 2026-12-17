@@ -40,7 +40,7 @@ import {
   type ProviderBindingArgs,
 } from "@/lib/api"
 import { toErrorMessage } from "@/lib/app-error"
-import { copyTextToClipboard } from "@/lib/utils"
+import { cn, copyTextToClipboard } from "@/lib/utils"
 import {
   Select,
   SelectContent,
@@ -1502,19 +1502,28 @@ export function AntigravityConfigPanel({
           </p>
         </div>
 
-        <label className="flex cursor-pointer items-start justify-between gap-2 border-t pt-3">
+        <label
+          className={cn(
+            "flex items-start justify-between gap-2 border-t pt-3",
+            permissionMode === "turbo"
+              ? "cursor-not-allowed opacity-60"
+              : "cursor-pointer"
+          )}
+        >
           <span className="min-w-0">
             <span className="block text-xs font-medium">
               {t("antigravity.sandboxLabel")}
             </span>
             <span className="mt-0.5 block text-2xs text-muted-foreground">
-              {t("antigravity.sandboxHint")}
+              {permissionMode === "turbo"
+                ? t("antigravity.sandboxDisabledByTurboHint")
+                : t("antigravity.sandboxHint")}
             </span>
           </span>
           <Switch
             aria-label={t("antigravity.sandboxLabel")}
-            checked={sandbox}
-            disabled={busy}
+            checked={permissionMode === "turbo" ? false : sandbox}
+            disabled={busy || permissionMode === "turbo"}
             onCheckedChange={(checked) => {
               markDirty()
               setSandbox(checked)

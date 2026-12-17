@@ -3005,6 +3005,8 @@ mod tests {
             config_fingerprint: String::new(),
             last_observed_fingerprint: String::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+            antigravity_respawn: None,
+            suppress_teardown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 

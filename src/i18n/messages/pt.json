@@ -1181,6 +1181,7 @@
       "permissionModeTurboHint": "Inicia `agy acp --dangerously-skip-permissions`: aprova automaticamente todas as solicitações de permissão de ferramentas sem perguntar (regras deny explícitas e a lista de bloqueio do sistema continuam válidas). Vale para novas sessões.",
       "sandboxLabel": "Sandbox do terminal",
       "sandboxHint": "Inicia `agy acp --sandbox`: os comandos de terminal do agente são executados com as restrições de sandbox da CLI. Vale para novas sessões.",
+      "sandboxDisabledByTurboHint": "Desativado automaticamente enquanto o modo Turbo está ativo (`--sandbox` é omitido).",
       "telemetryTitle": "Desativar telemetria",
       "telemetryHint": "Inicia `agy acp --disable-telemetry`, para que a CLI não envie telemetria de uso. Vale para novas sessões.",
       "headless": {

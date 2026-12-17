@@ -1181,6 +1181,7 @@
       "permissionModeTurboHint": "以 `agy acp --dangerously-skip-permissions` 启动会话：自动批准所有工具权限请求、不再弹确认（显式 deny 规则与系统黑名单仍然生效）。对新会话生效。",
       "sandboxLabel": "终端沙箱",
       "sandboxHint": "以 `agy acp --sandbox` 启动：智能体执行的终端命令受 CLI 沙箱限制。对新会话生效。",
+      "sandboxDisabledByTurboHint": "启用 Turbo 模式时会自动关闭终端沙箱（启动时不附加 `--sandbox`）。",
       "telemetryTitle": "禁用遥测",
       "telemetryHint": "以 `agy acp --disable-telemetry` 启动，CLI 不再上报使用遥测。对新会话生效。",
       "headless": {

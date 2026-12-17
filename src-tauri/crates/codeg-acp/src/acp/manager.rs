@@ -11,8 +11,8 @@ use sea_orm::{
 };
 
 use crate::acp::connection::{
-    spawn_agent_connection, AgentConnection, ConnectionCommand, GoalControlAction, SetterOutcome,
-    SteerOutcome,
+    respawn_antigravity_connection, spawn_agent_connection, AgentConnection, ConnectionCommand,
+    GoalControlAction, SetterOutcome, SteerOutcome, ANTIGRAVITY_TURBO_MODE_ID,
 };
 use crate::acp::agent_mentions::strip_route_separator_from_prompt;
 use crate::acp::error::AcpError;
@@ -969,6 +969,8 @@ impl ConnectionManager {
             config_fingerprint: String::new(),
             last_observed_fingerprint: String::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+            antigravity_respawn: None,
+            suppress_teardown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         let mut map = self.connections.lock().await;
         map.insert(id.to_string(), conn);
@@ -1012,6 +1014,8 @@ impl ConnectionManager {
             config_fingerprint: String::new(),
             last_observed_fingerprint: String::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+            antigravity_respawn: None,
+            suppress_teardown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         self.connections.lock().await.insert(id.to_string(), conn);
         rx
@@ -3214,6 +3218,14 @@ impl ConnectionManager {
     }
 
     pub async fn set_mode(&self, conn_id: &str, mode_id: String) -> Result<(), AcpError> {
+        if self
+            .needs_antigravity_turbo_respawn(conn_id, None, &mode_id)
+            .await?
+        {
+            self.respawn_antigravity_for_mode(conn_id, None, mode_id)
+                .await?;
+            return Ok(());
+        }
         let cmd_tx = {
             let connections = self.connections.lock().await;
             let conn = connections
@@ -3241,6 +3253,14 @@ impl ConnectionManager {
         conn_id: &str,
         mode_id: String,
     ) -> Result<SetterOutcome, AcpError> {
+        if self
+            .needs_antigravity_turbo_respawn(conn_id, None, &mode_id)
+            .await?
+        {
+            return self
+                .respawn_antigravity_for_mode(conn_id, None, mode_id)
+                .await;
+        }
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.cmd_sender(conn_id)
             .await?
@@ -3259,6 +3279,14 @@ impl ConnectionManager {
         config_id: String,
         value_id: String,
     ) -> Result<(), AcpError> {
+        if self
+            .needs_antigravity_turbo_respawn(conn_id, Some(&config_id), &value_id)
+            .await?
+        {
+            self.respawn_antigravity_for_mode(conn_id, Some(&config_id), value_id)
+                .await?;
+            return Ok(());
+        }
         let cmd_tx = {
             let connections = self.connections.lock().await;
             let conn = connections
@@ -3284,6 +3312,14 @@ impl ConnectionManager {
         config_id: String,
         value_id: String,
     ) -> Result<SetterOutcome, AcpError> {
+        if self
+            .needs_antigravity_turbo_respawn(conn_id, Some(&config_id), &value_id)
+            .await?
+        {
+            return self
+                .respawn_antigravity_for_mode(conn_id, Some(&config_id), value_id)
+                .await;
+        }
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.cmd_sender(conn_id)
             .await?
@@ -3295,6 +3331,248 @@ impl ConnectionManager {
             .await
             .map_err(|_| AcpError::ProcessExited)?;
         Self::await_setter_reply(rx).await
+    }
+
+    async fn needs_antigravity_turbo_respawn(
+        &self,
+        conn_id: &str,
+        config_id: Option<&str>,
+        target_value: &str,
+    ) -> Result<bool, AcpError> {
+        let state = {
+            let connections = self.connections.lock().await;
+            let conn = connections
+                .get(conn_id)
+                .ok_or_else(|| AcpError::ConnectionNotFound(conn_id.into()))?;
+            if conn.agent_type != AgentType::Antigravity {
+                return Ok(false);
+            }
+            Arc::clone(&conn.state)
+        };
+        let guard = state.read().await;
+        let is_mode_target = match config_id {
+            None => true,
+            Some(id) => {
+                id == "mode"
+                    || guard.config_options.as_ref().is_some_and(|opts| {
+                        opts.iter()
+                            .any(|o| o.id == id && o.category.as_deref() == Some("mode"))
+                    })
+            }
+        };
+        if !is_mode_target {
+            return Ok(false);
+        }
+        let target_is_turbo = target_value == ANTIGRAVITY_TURBO_MODE_ID;
+        Ok(target_is_turbo != guard.antigravity_turbo_active)
+    }
+
+    /// Re-emit the authoritative mode/config selectors so the frontend's
+    /// optimistic mode dropdown reverts when a Turbo respawn is rejected
+    /// mid-turn.
+    async fn resync_selectors_after_rejected_mode_switch(
+        state: &Arc<tokio::sync::RwLock<crate::acp::session_state::SessionState>>,
+        emitter: &EventEmitter,
+    ) {
+        let (modes, config_options) = {
+            let guard = state.read().await;
+            (guard.modes.clone(), guard.config_options.clone())
+        };
+        if let Some(modes) = modes {
+            emit_with_state(state, emitter, AcpEvent::SessionModes { modes }).await;
+        }
+        if let Some(config_options) = config_options {
+            emit_with_state(
+                state,
+                emitter,
+                AcpEvent::SessionConfigOptions { config_options },
+            )
+            .await;
+        }
+    }
+
+    /// Respawn an idle Antigravity connection in place under the SAME `conn_id`
+    /// when crossing the Turbo boundary (`non-turbo` <-> `turbo`), preserving
+    /// the resumed `session_id` and non-mode config options (`model`,
+    /// `thought_level`, etc.). Rejects mid-turn with `AcpError::TurnInProgress`.
+    #[codeg_macros::boxed_async]
+    async fn respawn_antigravity_for_mode(
+        &self,
+        conn_id: &str,
+        mode_config_id: Option<&str>,
+        target_mode: String,
+    ) -> Result<SetterOutcome, AcpError> {
+        let (prompt_lock, state, emitter, owner_window_label, respawn_meta) = {
+            let connections = self.connections.lock().await;
+            let conn = connections
+                .get(conn_id)
+                .ok_or_else(|| AcpError::ConnectionNotFound(conn_id.into()))?;
+            if conn.agent_type != AgentType::Antigravity {
+                return Err(AcpError::Protocol(
+                    "Turbo mode respawn is only supported for Antigravity".into(),
+                ));
+            }
+            (
+                Arc::clone(&conn.prompt_lock),
+                Arc::clone(&conn.state),
+                conn.emitter.clone(),
+                conn.owner_window_label.clone(),
+                conn.antigravity_respawn.clone(),
+            )
+        };
+
+        let Ok(_prompt_guard) = prompt_lock.clone().try_lock_owned() else {
+            Self::resync_selectors_after_rejected_mode_switch(&state, &emitter).await;
+            return Err(AcpError::TurnInProgress);
+        };
+
+        let target_is_turbo = target_mode == ANTIGRAVITY_TURBO_MODE_ID;
+        let (session_id, conversation_id, folder_id, preferred_config_values, already_on_side) = {
+            let guard = state.read().await;
+            if guard.turn_in_flight || matches!(guard.status, ConnectionStatus::Prompting) {
+                drop(guard);
+                Self::resync_selectors_after_rejected_mode_switch(&state, &emitter).await;
+                return Err(AcpError::TurnInProgress);
+            }
+            let already_on_side = guard.antigravity_turbo_active == target_is_turbo;
+            let mut prefs = BTreeMap::new();
+            let mut resolved_mode_opt_id: Option<String> = mode_config_id.map(str::to_string);
+            if let Some(options) = guard.config_options.as_ref() {
+                for opt in options {
+                    let is_mode =
+                        opt.category.as_deref() == Some("mode") || opt.id == "mode";
+                    if is_mode {
+                        if resolved_mode_opt_id.is_none() {
+                            resolved_mode_opt_id = Some(opt.id.clone());
+                        }
+                        continue;
+                    }
+                    let val = match &opt.kind {
+                        crate::acp::types::SessionConfigKindInfo::Select(sel) => {
+                            sel.current_value.clone()
+                        }
+                        crate::acp::types::SessionConfigKindInfo::Boolean(toggle) => {
+                            if toggle.current_value {
+                                "true".to_string()
+                            } else {
+                                "false".to_string()
+                            }
+                        }
+                    };
+                    prefs.insert(opt.id.clone(), val);
+                }
+            }
+            prefs.insert(
+                resolved_mode_opt_id.unwrap_or_else(|| "mode".to_string()),
+                target_mode.clone(),
+            );
+            (
+                guard.external_id.clone(),
+                guard.conversation_id.or(guard.opened_conversation_id),
+                guard.folder_id.or(guard.opened_folder_id),
+                prefs,
+                already_on_side,
+            )
+        };
+
+        if already_on_side {
+            if target_is_turbo {
+                return Ok(SetterOutcome::Confirmed {
+                    current: ANTIGRAVITY_TURBO_MODE_ID.to_string(),
+                });
+            }
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let cmd = match mode_config_id {
+                Some(config_id) => ConnectionCommand::SetConfigOption {
+                    config_id: config_id.to_string(),
+                    value_id: target_mode,
+                    reply: Some(tx),
+                },
+                None => ConnectionCommand::SetMode {
+                    mode_id: target_mode,
+                    reply: Some(tx),
+                },
+            };
+            self.cmd_sender(conn_id)
+                .await?
+                .send(cmd)
+                .await
+                .map_err(|_| AcpError::ProcessExited)?;
+            return Self::await_setter_reply(rx).await;
+        }
+
+        let Some(respawn_meta) = respawn_meta else {
+            return Err(AcpError::Protocol(
+                "Antigravity launch metadata is unavailable for Turbo mode respawn".into(),
+            ));
+        };
+
+        tracing::info!(target: "codeg_lib::acp::manager",
+            "[ACP][Antigravity] respawning connection={} session={:?} target_mode={} turbo={}",
+            conn_id,
+            session_id,
+            target_mode,
+            target_is_turbo
+        );
+
+        let _restore_guard = self.external_restore_lock.read().await;
+        let launch = if crate::acp::ext_launch::runs_session_open(respawn_meta.purpose) {
+            crate::acp::ext_launch::open_session(crate::acp::ext_launch::LaunchRequest {
+                purpose: respawn_meta.purpose,
+                agent_type: AgentType::Antigravity,
+                working_dir: respawn_meta.working_dir.as_deref(),
+                session_id: session_id.as_deref(),
+                owner_window_label: &owner_window_label,
+                conversation_id,
+                folder_id,
+            })
+            .await?
+        } else {
+            crate::acp::ext_launch::LaunchExtensions::for_purpose(respawn_meta.purpose)
+        };
+
+        let (respawn_ready_rx, old_child_pid) = respawn_antigravity_connection(
+            conn_id.to_string(),
+            respawn_meta.working_dir,
+            session_id,
+            respawn_meta.runtime_env,
+            emitter,
+            Arc::clone(&state),
+            self.connections.clone(),
+            Some(target_mode.clone()),
+            preferred_config_values,
+            self.delegation_snapshot(),
+            self.terminal_shell_config.clone(),
+            launch,
+            Some(self.selection.clone()),
+        )
+        .await?;
+
+        if old_child_pid.load(std::sync::atomic::Ordering::SeqCst) != 0 {
+            let mut draining = self.draining.lock().await;
+            prune_reaped(&mut draining);
+            draining.push(DrainingChild {
+                agent: AgentType::Antigravity,
+                pid: old_child_pid,
+                parked_at: std::time::Instant::now(),
+            });
+        }
+
+        match tokio::time::timeout(self.spawn_handshake_timeout, respawn_ready_rx).await {
+            Ok(Ok(Ok(()))) => {
+                let current = {
+                    let guard = state.read().await;
+                    guard
+                        .current_mode
+                        .clone()
+                        .unwrap_or_else(|| target_mode.clone())
+                };
+                Ok(SetterOutcome::Confirmed { current })
+            }
+            Ok(Ok(Err(message))) => Err(AcpError::Protocol(message)),
+            Ok(Err(_)) => Err(AcpError::ProcessExited),
+            Err(_) => Err(AcpError::InitializeTimeout),
+        }
     }
 
     async fn cmd_sender(
@@ -7660,6 +7938,8 @@ pub mod test_support {
             config_fingerprint: String::new(),
             last_observed_fingerprint: String::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+            antigravity_respawn: None,
+            suppress_teardown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         mgr.connections
             .lock()
@@ -7700,6 +7980,8 @@ pub mod test_support {
             config_fingerprint: String::new(),
             last_observed_fingerprint: String::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+            antigravity_respawn: None,
+            suppress_teardown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         let mgr = Arc::new(ConnectionManager::new());
         {
@@ -8251,6 +8533,8 @@ mod tests {
             config_fingerprint: String::new(),
             last_observed_fingerprint: String::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+            antigravity_respawn: None,
+            suppress_teardown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 
@@ -9815,6 +10099,8 @@ mod tests {
             config_fingerprint: String::new(),
             last_observed_fingerprint: String::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+            antigravity_respawn: None,
+            suppress_teardown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         let mgr = ConnectionManager::new();
         mgr.connections
@@ -12427,6 +12713,8 @@ mod tests {
             config_fingerprint: String::new(),
             last_observed_fingerprint: String::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+            antigravity_respawn: None,
+            suppress_teardown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         let mgr = ConnectionManager::new();
         {
@@ -14097,5 +14385,91 @@ mod tests {
                 .map(|p| p.chars().count()),
             Some(200)
         );
+    }
+
+    #[tokio::test]
+    async fn antigravity_turbo_boundary_detection_and_mid_turn_guard() {
+        let mgr = ConnectionManager::new();
+        let mut rx = mgr
+            .insert_test_connection_live("agy-1", AgentType::Antigravity, None, EventEmitter::Noop)
+            .await;
+
+        // Initially non-turbo: switching among native modes stays on ACP (no respawn).
+        assert!(!mgr
+            .needs_antigravity_turbo_respawn("agy-1", None, "auto")
+            .await
+            .unwrap());
+        assert!(!mgr
+            .needs_antigravity_turbo_respawn("agy-1", Some("mode"), "plan")
+            .await
+            .unwrap());
+        assert!(!mgr
+            .needs_antigravity_turbo_respawn("agy-1", Some("model"), "turbo")
+            .await
+            .unwrap());
+        // Crossing into Turbo requires respawn.
+        assert!(mgr
+            .needs_antigravity_turbo_respawn("agy-1", None, ANTIGRAVITY_TURBO_MODE_ID)
+            .await
+            .unwrap());
+        assert!(mgr
+            .needs_antigravity_turbo_respawn("agy-1", Some("mode"), ANTIGRAVITY_TURBO_MODE_ID)
+            .await
+            .unwrap());
+
+        // Switching between native non-turbo modes goes straight over cmd_tx.
+        mgr.set_mode("agy-1", "auto".to_string()).await.unwrap();
+        match rx.recv().await {
+            Some(ConnectionCommand::SetMode { mode_id, .. }) => assert_eq!(mode_id, "auto"),
+            _ => panic!("expected SetMode on ACP channel"),
+        }
+
+        // Mid-turn crossing into Turbo is rejected with TurnInProgress.
+        {
+            let state = mgr.get_state("agy-1").await.unwrap();
+            state.write().await.turn_in_flight = true;
+        }
+        assert!(matches!(
+            mgr.set_mode("agy-1", ANTIGRAVITY_TURBO_MODE_ID.to_string())
+                .await,
+            Err(AcpError::TurnInProgress)
+        ));
+        assert!(matches!(
+            mgr.set_config_option(
+                "agy-1",
+                "mode".to_string(),
+                ANTIGRAVITY_TURBO_MODE_ID.to_string(),
+            )
+            .await,
+            Err(AcpError::TurnInProgress)
+        ));
+        assert!(matches!(
+            mgr.set_config_option_and_wait(
+                "agy-1",
+                "mode".to_string(),
+                ANTIGRAVITY_TURBO_MODE_ID.to_string(),
+            )
+            .await,
+            Err(AcpError::TurnInProgress)
+        ));
+
+        // While already in Turbo, switching to "turbo" needs no respawn,
+        // whereas leaving Turbo to "default" does (and is also rejected mid-turn).
+        {
+            let state = mgr.get_state("agy-1").await.unwrap();
+            state.write().await.antigravity_turbo_active = true;
+        }
+        assert!(!mgr
+            .needs_antigravity_turbo_respawn("agy-1", Some("mode"), ANTIGRAVITY_TURBO_MODE_ID)
+            .await
+            .unwrap());
+        assert!(mgr
+            .needs_antigravity_turbo_respawn("agy-1", Some("mode"), "default")
+            .await
+            .unwrap());
+        assert!(matches!(
+            mgr.set_mode_and_wait("agy-1", "default".to_string()).await,
+            Err(AcpError::TurnInProgress)
+        ));
     }
 }

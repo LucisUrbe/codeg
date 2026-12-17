@@ -1181,6 +1181,7 @@
       "permissionModeTurboHint": "以 `agy acp --dangerously-skip-permissions` 啟動工作階段：自動核准所有工具權限請求、不再彈出確認（明確的 deny 規則與系統封鎖清單仍然有效）。對新工作階段生效。",
       "sandboxLabel": "終端機沙箱",
       "sandboxHint": "以 `agy acp --sandbox` 啟動：智慧體執行的終端機指令受 CLI 沙箱限制。對新工作階段生效。",
+      "sandboxDisabledByTurboHint": "啟用 Turbo 模式時會自動停用終端機沙箱（啟動時不附加 `--sandbox`）。",
       "telemetryTitle": "停用遙測",
       "telemetryHint": "以 `agy acp --disable-telemetry` 啟動，CLI 不再回報使用遙測。對新工作階段生效。",
       "headless": {

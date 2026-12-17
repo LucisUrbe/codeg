@@ -310,6 +310,15 @@ pub fn kiro_trust_all_tools_enabled(value: Option<&str>) -> bool {
     cursor_force_enabled(value)
 }
 
+/// Synthetic ACP mode id representing Antigravity's Turbo launch mode
+/// (`agy acp --dangerously-skip-permissions`, with `--sandbox` suppressed).
+/// `agy acp` itself only accepts `default`, `accept-edits`, `auto`, `plan`
+/// over ACP and must never receive `"turbo"` on the wire.
+pub const ANTIGRAVITY_TURBO_MODE_ID: &str = "turbo";
+const ANTIGRAVITY_TURBO_MODE_NAME: &str = "Turbo";
+const ANTIGRAVITY_TURBO_MODE_DESCRIPTION: &str =
+    "Skip all permission prompts and disable terminal sandbox";
+
 /// Antigravity 设置面板的权限模式旋钮（见 `AgentDistribution::System` 启动分支）。
 /// `"1"` / `"true"` 时为 `agy acp` 附加 `--dangerously-skip-permissions`（Turbo 模式）；
 /// 未设置、`"0"` 或其他值则保持默认，由会话 `mode` 与权限规则决定。
@@ -319,6 +328,37 @@ pub const ANTIGRAVITY_SKIP_PERMISSIONS_ENV: &str = "AGY_DANGEROUSLY_SKIP_PERMISS
 /// 解析规则与 [`cursor_force_enabled`] / [`kiro_trust_all_tools_enabled`] 一致。
 pub fn antigravity_skip_permissions_enabled(value: Option<&str>) -> bool {
     cursor_force_enabled(value)
+}
+
+/// Resolve whether an Antigravity launch should start in Turbo mode.
+///
+/// Precedence:
+/// 1. Explicit `preferred_config_values["mode"]` (non-empty)
+/// 2. Explicit `preferred_mode_id` (non-empty)
+/// 3. Global `AGY_DANGEROUSLY_SKIP_PERMISSIONS` knob in `runtime_env`
+///
+/// An explicit non-turbo mode overrides global Turbo so a user can open or
+/// switch a single session into `default` / `accept-edits` / `auto` / `plan`
+/// without changing their global Antigravity settings.
+pub fn resolve_antigravity_turbo(
+    runtime_env: &BTreeMap<String, String>,
+    preferred_mode_id: Option<&str>,
+    preferred_config_values: &BTreeMap<String, String>,
+) -> bool {
+    let explicit_mode = preferred_config_values
+        .get("mode")
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .or_else(|| preferred_mode_id.map(str::trim).filter(|v| !v.is_empty()));
+    match explicit_mode {
+        Some(mode) => mode == ANTIGRAVITY_TURBO_MODE_ID,
+        None => antigravity_skip_permissions_enabled(
+            runtime_env
+                .get(ANTIGRAVITY_SKIP_PERMISSIONS_ENV)
+                .map(String::as_str),
+        ),
+    }
 }
 
 /// Antigravity panel knob for `agy acp --sandbox` (terminal commands run with
@@ -331,17 +371,29 @@ pub const ANTIGRAVITY_DISABLE_TELEMETRY_ENV: &str = "AGY_DISABLE_TELEMETRY";
 /// The launch flags the Antigravity panel's knobs ask for, in a fixed order.
 /// Each knob reads like [`cursor_force_enabled`]: only `"1"` / `"true"` turn
 /// it on, so an unset row keeps the CLI's own defaults.
-pub fn antigravity_knob_args(runtime_env: &BTreeMap<String, String>) -> Vec<String> {
+///
+/// When `turbo_active` is `true`, `--dangerously-skip-permissions` is passed
+/// and `--sandbox` is suppressed even if `AGY_SANDBOX="1"` is set in
+/// `runtime_env`. When `turbo_active` is `false`, `--dangerously-skip-permissions`
+/// is never passed and `--sandbox` is passed iff `AGY_SANDBOX` is enabled.
+pub fn antigravity_knob_args(
+    runtime_env: &BTreeMap<String, String>,
+    turbo_active: bool,
+) -> Vec<String> {
+    antigravity_panel_args(runtime_env, turbo_active, !turbo_active)
+}
+
+fn antigravity_panel_args(
+    runtime_env: &BTreeMap<String, String>,
+    skip_permissions: bool,
+    allow_sandbox: bool,
+) -> Vec<String> {
     let on = |key: &str| cursor_force_enabled(runtime_env.get(key).map(String::as_str));
     let mut args = Vec::new();
-    if antigravity_skip_permissions_enabled(
-        runtime_env
-            .get(ANTIGRAVITY_SKIP_PERMISSIONS_ENV)
-            .map(String::as_str),
-    ) {
+    if skip_permissions {
         args.push("--dangerously-skip-permissions".to_string());
     }
-    if on(ANTIGRAVITY_SANDBOX_ENV) {
+    if allow_sandbox && on(ANTIGRAVITY_SANDBOX_ENV) {
         args.push("--sandbox".to_string());
     }
     if on(ANTIGRAVITY_DISABLE_TELEMETRY_ENV) {
@@ -364,32 +416,47 @@ pub fn antigravity_knob_args(runtime_env: &BTreeMap<String, String>) -> Vec<Stri
 /// hand-written and may pin its own `--gemini-dir` (a second account's tree) or
 /// already pass a knob's flag, and `agy` takes the LAST occurrence — appending
 /// codeg's would silently override the user's.
-fn antigravity_launch_args(cmd_args: &mut Vec<String>, runtime_env: &BTreeMap<String, String>) {
-    antigravity_launch_args_with(cmd_args, runtime_env, std::env::var_os("GEMINI_HOME"));
+fn antigravity_launch_args(
+    cmd_args: &mut Vec<String>,
+    runtime_env: &BTreeMap<String, String>,
+    turbo_active: bool,
+) {
+    antigravity_launch_args_with(
+        cmd_args,
+        runtime_env,
+        antigravity_knob_args(runtime_env, turbo_active),
+        std::env::var_os("GEMINI_HOME"),
+    );
 }
 
 /// [`antigravity_launch_args`] for a CUSTOM agent.
 ///
-/// Same flags, one difference: `--gemini-dir` is passed only when the agent's
-/// own env names the tree. The built-in launch inherits a `GEMINI_HOME` the
-/// codeg process itself was started with — that process IS the built-in agent's
-/// owner. A custom agent's owner is its own env row: forcing codeg's variable
-/// onto it would relocate a tree the user never configured, so nothing is
-/// inherited here (an agent that needs a relocated tree sets `GEMINI_HOME` or
-/// writes `--gemini-dir` into its own recipe, which the dedupe above honors).
+/// The custom recipe keeps independent permission and sandbox settings.
+/// Its own env or recipe can specify the tree with `GEMINI_HOME` or
+/// `--gemini-dir`. The built-in launch can also inherit codeg's process env.
 fn antigravity_custom_launch_args(
     cmd_args: &mut Vec<String>,
     runtime_env: &BTreeMap<String, String>,
 ) {
-    antigravity_launch_args_with(cmd_args, runtime_env, None);
+    let args = antigravity_panel_args(
+        runtime_env,
+        antigravity_skip_permissions_enabled(
+            runtime_env
+                .get(ANTIGRAVITY_SKIP_PERMISSIONS_ENV)
+                .map(String::as_str),
+        ),
+        true,
+    );
+    antigravity_launch_args_with(cmd_args, runtime_env, args, None);
 }
 
 fn antigravity_launch_args_with(
     cmd_args: &mut Vec<String>,
     runtime_env: &BTreeMap<String, String>,
+    knob_args: Vec<String>,
     inherited_gemini_home: Option<std::ffi::OsString>,
 ) {
-    for arg in antigravity_knob_args(runtime_env) {
+    for arg in knob_args {
         if !args_carry_flag(cmd_args, &arg) {
             cmd_args.push(arg);
         }
@@ -1767,20 +1834,44 @@ struct ConnectionCleanupGuard<V: Send + 'static = AgentConnection> {
     connections: Arc<tokio::sync::Mutex<HashMap<String, V>>>,
     connection_id: String,
     runtime: tokio::runtime::Handle,
+    /// When set to `true` before the old driver exits (in-place respawn),
+    /// the entry in `connections` now belongs to the replacement driver and
+    /// must NOT be removed.
+    suppress_teardown: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl<V: Send + 'static> Drop for ConnectionCleanupGuard<V> {
     fn drop(&mut self) {
+        if self
+            .suppress_teardown
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return;
+        }
         if let Ok(mut guard) = self.connections.try_lock() {
             guard.remove(&self.connection_id);
             return;
         }
         let connections = self.connections.clone();
         let connection_id = std::mem::take(&mut self.connection_id);
+        let suppress_teardown = Arc::clone(&self.suppress_teardown);
         self.runtime.spawn(async move {
+            if suppress_teardown.load(std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
             connections.lock().await.remove(&connection_id);
         });
     }
+}
+
+/// Minimal launch metadata stored on Antigravity connections so switching
+/// across the Turbo boundary (`non-turbo` <-> `turbo`) can respawn `agy acp`
+/// in place under the same `connection_id`.
+#[derive(Clone)]
+pub struct AntigravityRespawnMeta {
+    pub purpose: crate::acp::ext_launch::LaunchPurpose,
+    pub working_dir: Option<String>,
+    pub runtime_env: BTreeMap<String, String>,
 }
 
 /// Represents a single active ACP agent connection.
@@ -1842,6 +1933,13 @@ pub struct AgentConnection {
     /// the tree without waiting, so the agent may still be alive and still
     /// needs the backstop.
     pub child_pid: Arc<std::sync::atomic::AtomicU32>,
+    /// Populated only for `AgentType::Antigravity` connections; retains the
+    /// launch metadata needed to respawn `agy acp` across the Turbo boundary.
+    pub antigravity_respawn: Option<AntigravityRespawnMeta>,
+    /// Shared with the active driver thread and its `ConnectionCleanupGuard`.
+    /// Flipped to `true` before disconnecting the old driver during an in-place
+    /// respawn so teardown does not emit `Disconnected` or remove the map entry.
+    pub suppress_teardown: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// Build an AcpAgent from registry metadata.
@@ -2460,12 +2558,15 @@ fn append_knob_launch_args(
     family: AgentType,
     cmd_args: &mut Vec<String>,
     runtime_env: &BTreeMap<String, String>,
+    antigravity_turbo_active: bool,
 ) {
     match family {
         AgentType::Antigravity if agent_type.is_custom() => {
             antigravity_custom_launch_args(cmd_args, runtime_env)
         }
-        AgentType::Antigravity => antigravity_launch_args(cmd_args, runtime_env),
+        AgentType::Antigravity => {
+            antigravity_launch_args(cmd_args, runtime_env, antigravity_turbo_active)
+        }
         AgentType::Kiro
             if kiro_trust_all_tools_enabled(
                 runtime_env.get(KIRO_TRUST_ALL_TOOLS_ENV).map(String::as_str),
@@ -2572,6 +2673,7 @@ async fn build_agent(
     stderr_tail: &Arc<StderrTail>,
     scratch: Option<&Path>,
     prompt_suggestions: bool,
+    antigravity_turbo_active: bool,
 ) -> Result<(AcpAgent, crate::acp::reported_usage::PromptUsageMode), AcpError> {
     // Extension seam (§3.3): an extension's agent starts from the command its
     // declaration was prepared into (`ext_agent`), never through the registry
@@ -2820,7 +2922,13 @@ async fn build_agent(
             // The knobs whose flags ride at the end of the recipe (Antigravity's
             // `acp` flags, Kiro's `--trust-all-tools`), and Cursor's root-level
             // ones (which must precede whatever subcommand the recipe carries).
-            append_knob_launch_args(agent_type, family, &mut recipe_args, knob_env);
+            append_knob_launch_args(
+                agent_type,
+                family,
+                &mut recipe_args,
+                knob_env,
+                antigravity_turbo_active,
+            );
             prepend_cursor_launch_args(family, &mut recipe_args, knob_env);
             // OpenClaw's flags below are skipped when the recipe pins its own.
             let recipe_flags = recipe_args.clone();
@@ -3029,7 +3137,7 @@ async fn build_agent(
                     // `antigravity_custom_launch_args`).
                     antigravity_custom_launch_args(&mut cmd_args, knob_env);
                 } else {
-                    antigravity_launch_args(&mut cmd_args, runtime_env);
+                    antigravity_launch_args(&mut cmd_args, runtime_env, antigravity_turbo_active);
                 }
             }
             // Kiro's `--trust-all-tools`, for a custom agent that runs kiro-cli
@@ -3149,7 +3257,13 @@ async fn build_agent(
                 .iter()
                 .map(|a| (*a).to_string())
                 .collect();
-            append_knob_launch_args(agent_type, family, &mut extra_args, knob_env);
+            append_knob_launch_args(
+                agent_type,
+                family,
+                &mut extra_args,
+                knob_env,
+                antigravity_turbo_active,
+            );
             let mut parts: Vec<String> = Vec::new();
             for (k, v) in &merged_env {
                 parts.push(format!("{k}={v}"));
@@ -3272,7 +3386,7 @@ async fn build_agent(
                     // `antigravity_custom_launch_args`).
                     antigravity_custom_launch_args(&mut cmd_args, knob_env);
                 } else {
-                    antigravity_launch_args(&mut cmd_args, runtime_env);
+                    antigravity_launch_args(&mut cmd_args, runtime_env, antigravity_turbo_active);
                 }
             }
             let mut server = McpServerStdio::new(meta.name, &binary_str);
@@ -3442,6 +3556,13 @@ pub async fn spawn_agent_connection(
     } else {
         None
     };
+    let antigravity_turbo_active = agent_type == AgentType::Antigravity
+        && resolve_antigravity_turbo(
+            &runtime_env,
+            preferred_mode_id.as_deref(),
+            &preferred_config_values,
+        );
+    initial_state.antigravity_turbo_active = antigravity_turbo_active;
     // The `/model` picker rows codeg adds for this Claude, named by every
     // session request of the connection.
     if family == AgentType::ClaudeCode {
@@ -3569,6 +3690,7 @@ pub async fn spawn_agent_connection(
         &stderr_tail,
         scratch.as_ref().map(|s| s.path()),
         wants_prompt_suggestions,
+        antigravity_turbo_active,
     )
     .await
     {
@@ -3688,6 +3810,7 @@ pub async fn spawn_agent_connection(
 
     let (cmd_tx, cmd_rx) = mpsc::channel::<ConnectionCommand>(32);
     let handshake = CancellationToken::new();
+    let suppress_teardown = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let conn_id = connection_id.clone();
     let emitter_clone = emitter.clone();
     let cleanup_connections = connections.clone();
@@ -3700,6 +3823,17 @@ pub async fn spawn_agent_connection(
     // settings save can be compared against it to detect a stale running session.
     let config_fingerprint =
         crate::commands::acp::fingerprint_config(agent_type, &runtime_env);
+
+    let antigravity_respawn = (agent_type == AgentType::Antigravity).then(|| {
+        AntigravityRespawnMeta {
+            purpose: seed
+                .launch
+                .purpose
+                .unwrap_or(crate::acp::ext_launch::LaunchPurpose::Session),
+            working_dir: working_dir.clone(),
+            runtime_env: runtime_env.clone(),
+        }
+    });
 
     // Insert the entry BEFORE spawning the background task so that a
     // fast-failing `run_connection` can never remove it before it was
@@ -3718,6 +3852,8 @@ pub async fn spawn_agent_connection(
             last_observed_fingerprint: config_fingerprint.clone(),
             config_fingerprint,
             child_pid,
+            antigravity_respawn,
+            suppress_teardown: Arc::clone(&suppress_teardown),
         },
     );
 
@@ -3745,7 +3881,9 @@ pub async fn spawn_agent_connection(
         connections: cleanup_connections,
         connection_id: cleanup_connection_id,
         runtime: connection_rt.clone(),
+        suppress_teardown: Arc::clone(&suppress_teardown),
     };
+    let suppress_teardown_for_thread = Arc::clone(&suppress_teardown);
     let connection_thread = std::thread::Builder::new()
         .name(format!("acp-conn-{conn_id}"))
         .stack_size(ACP_CONNECTION_STACK_SIZE)
@@ -3776,6 +3914,15 @@ pub async fn spawn_agent_connection(
             launch,
         )
         .await;
+
+        if suppress_teardown_for_thread.load(std::sync::atomic::Ordering::SeqCst) {
+            // Intentional in-place respawn (Antigravity Turbo boundary switch):
+            // the replacement driver owns `conn_id` and `state_clone`, so skip
+            // selection finalization, delegation revocation, and `Disconnected`
+            // emission; only release the old launch's relay credentials.
+            drop(launch_credentials);
+            return;
+        }
 
         // The loop has ended and every command queued before the disconnect
         // was applied: close the selection admission barrier and flush the
@@ -3873,6 +4020,300 @@ pub async fn spawn_agent_connection(
     }
 
     Ok(session_started_rx)
+}
+
+/// Wait briefly for an old Antigravity subprocess to be reaped after
+/// `Disconnect`, escalating to `kill_tree` if it is still running so the
+/// replacement `agy acp` process never races over the same session files.
+async fn wait_for_old_child_exit(pid_cell: Arc<std::sync::atomic::AtomicU32>) {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(500);
+    while tokio::time::Instant::now() < deadline {
+        if pid_cell.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let pid = pid_cell.load(std::sync::atomic::Ordering::SeqCst);
+    if pid == 0 {
+        return;
+    }
+    let _ = tokio::task::spawn_blocking(move || {
+        let _ = crate::process_tree::blocking::kill_tree_with_config(
+            pid,
+            &kill_tree::Config {
+                signal: "SIGTERM".to_string(),
+                ..Default::default()
+            },
+        );
+        let started = std::time::Instant::now();
+        while started.elapsed() < std::time::Duration::from_millis(500) {
+            if pid_cell.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        if pid_cell.load(std::sync::atomic::Ordering::SeqCst) != 0 {
+            let _ = crate::process_tree::blocking::kill_tree_with_config(
+                pid,
+                &kill_tree::Config {
+                    signal: "SIGKILL".to_string(),
+                    ..Default::default()
+                },
+            );
+        }
+    })
+    .await;
+}
+
+/// Respawn an existing `AgentType::Antigravity` connection in place under the
+/// SAME `connection_id` and `SessionState` when crossing the Turbo boundary
+/// (`non-turbo` <-> `turbo`).
+///
+/// The caller MUST hold the connection's `prompt_lock` and have verified no
+/// turn is in flight. Returns `(respawn_ready_rx, old_child_pid)` where
+/// `respawn_ready_rx` resolves once the replacement process has emitted
+/// `SelectorsReady` (or failed terminally).
+#[allow(clippy::too_many_arguments)]
+pub async fn respawn_antigravity_connection(
+    connection_id: String,
+    working_dir: Option<String>,
+    session_id: Option<String>,
+    runtime_env: BTreeMap<String, String>,
+    emitter: EventEmitter,
+    session_state: Arc<RwLock<SessionState>>,
+    connections: Arc<tokio::sync::Mutex<HashMap<String, AgentConnection>>>,
+    preferred_mode_id: Option<String>,
+    preferred_config_values: BTreeMap<String, String>,
+    delegation_injection: Option<DelegationInjection>,
+    terminal_shell_config: TerminalShellRuntimeConfig,
+    mut launch: crate::acp::ext_launch::LaunchExtensions,
+    selection: Option<Arc<crate::acp::selection::SelectionPersister>>,
+) -> Result<
+    (
+        tokio::sync::oneshot::Receiver<Result<(), String>>,
+        Arc<std::sync::atomic::AtomicU32>,
+    ),
+    AcpError,
+> {
+    let agent_type = AgentType::Antigravity;
+    let launch_cwd = resolve_working_dir(working_dir.as_deref());
+    let antigravity_turbo_active = resolve_antigravity_turbo(
+        &runtime_env,
+        preferred_mode_id.as_deref(),
+        &preferred_config_values,
+    );
+    let wants_prompt_suggestions = session_state.read().await.wants_prompt_suggestions;
+
+    let child_pid = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let stderr_tail = Arc::new(StderrTail::new());
+    let scratch = crate::acp::scratch_dir::create(agent_type);
+    let (agent, prompt_usage_mode) = match build_agent(
+        agent_type,
+        &crate::acp::ext_launch::agent_env(&runtime_env, &launch),
+        &launch_cwd,
+        &stderr_tail,
+        scratch.as_ref().map(|s| s.path()),
+        wants_prompt_suggestions,
+        antigravity_turbo_active,
+    )
+    .await
+    {
+        Ok(agent) => agent,
+        Err(e) => {
+            if let Some(scratch) = scratch {
+                scratch.release();
+            }
+            return Err(e);
+        }
+    };
+    let agent = agent
+        .on_spawn({
+            let child_pid = Arc::clone(&child_pid);
+            move |pid| child_pid.store(pid, std::sync::atomic::Ordering::SeqCst)
+        })
+        .on_exit({
+            let child_pid = Arc::clone(&child_pid);
+            let scratch = std::sync::Mutex::new(scratch);
+            move || {
+                child_pid.store(0, std::sync::atomic::Ordering::SeqCst);
+                if let Ok(mut held) = scratch.lock() {
+                    if let Some(scratch) = held.take() {
+                        scratch.release();
+                    }
+                }
+            }
+        });
+
+    let fs_policy = FsAccessPolicy::from_env(&launch_cwd, agent_type, &runtime_env);
+    let host_tools = HostToolsPolicy::from_env(&runtime_env);
+    let claude_projects_dir = crate::parsers::claude::resolve_claude_projects_dir_for_env(
+        &crate::parsers::AgentEnv::from_overrides(runtime_env.clone()),
+    );
+    let mcp_env = crate::parsers::AgentEnv::from_overrides(runtime_env.clone());
+    let mut terminal_base_env = terminal_env_from_runtime(&runtime_env);
+    prepend_officecli_path(&mut terminal_base_env);
+    prepend_own_cli_path(&mut terminal_base_env);
+
+    let (cmd_tx, cmd_rx) = mpsc::channel::<ConnectionCommand>(32);
+    let handshake = CancellationToken::new();
+    let suppress_teardown = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+    // Atomically swap the new generation's handles onto the existing
+    // `AgentConnection` entry and mark the old driver's teardown suppressed so
+    // it neither removes the map entry nor emits `Disconnected`.
+    let (old_handshake, old_cmd_tx, old_child_pid) = {
+        let mut map = connections.lock().await;
+        let conn = map
+            .get_mut(&connection_id)
+            .ok_or_else(|| AcpError::ConnectionNotFound(connection_id.clone()))?;
+        conn.suppress_teardown
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let old_handshake = std::mem::replace(&mut conn.handshake, handshake.clone());
+        let old_cmd_tx = std::mem::replace(&mut conn.cmd_tx, cmd_tx);
+        let old_child_pid = std::mem::replace(&mut conn.child_pid, Arc::clone(&child_pid));
+        conn.suppress_teardown = Arc::clone(&suppress_teardown);
+        (old_handshake, old_cmd_tx, old_child_pid)
+    };
+
+    // Tear down the old `agy acp` process cleanly before launching the
+    // replacement so the two processes never race on the same session files.
+    old_handshake.cancel();
+    let _ = old_cmd_tx.send(ConnectionCommand::Disconnect).await;
+    wait_for_old_child_exit(Arc::clone(&old_child_pid)).await;
+
+    // Revoke the old driver's delegation token (if any) before the new driver
+    // mints a fresh one.
+    let old_delegation_token = session_state.write().await.delegation_token.take();
+    if let (Some(inj), Some(tok)) = (delegation_injection.as_ref(), old_delegation_token) {
+        inj.tokens.revoke(&tok).await;
+        crate::acp::ext_tools::release_launch_tools(&tok);
+    }
+
+    let respawn_ready_rx = {
+        let mut s = session_state.write().await;
+        s.antigravity_turbo_active = antigravity_turbo_active;
+        s.prompt_usage_mode = prompt_usage_mode;
+        s.selectors_ready = false;
+        s.selectors_settling = true;
+        s.last_error = None;
+        s.install_respawn_ready_signal()
+    };
+
+    let conn_id = connection_id.clone();
+    let emitter_clone = emitter.clone();
+    let cleanup_connections = connections.clone();
+    let cleanup_connection_id = connection_id.clone();
+    let state_clone = Arc::clone(&session_state);
+    let connection_rt = tokio::runtime::Handle::current();
+    let launch_credentials = std::mem::take(&mut launch.mcp_credentials);
+    let cleanup_guard = ConnectionCleanupGuard {
+        connections: cleanup_connections,
+        connection_id: cleanup_connection_id,
+        runtime: connection_rt.clone(),
+        suppress_teardown: Arc::clone(&suppress_teardown),
+    };
+    let suppress_teardown_for_thread = Arc::clone(&suppress_teardown);
+    let connection_thread = std::thread::Builder::new()
+        .name(format!("acp-conn-{conn_id}"))
+        .stack_size(ACP_CONNECTION_STACK_SIZE)
+        .spawn(move || {
+            let _cleanup = cleanup_guard;
+            connection_rt.block_on(async move {
+                let delegation_for_cleanup = delegation_injection.clone();
+                let result = run_connection(
+                    agent,
+                    conn_id.clone(),
+                    agent_type,
+                    working_dir,
+                    session_id,
+                    cmd_rx,
+                    handshake,
+                    emitter_clone.clone(),
+                    Arc::clone(&state_clone),
+                    terminal_base_env,
+                    terminal_shell_config,
+                    preferred_mode_id,
+                    preferred_config_values,
+                    delegation_injection,
+                    fs_policy,
+                    host_tools,
+                    claude_projects_dir,
+                    mcp_env,
+                    stderr_tail,
+                    launch,
+                )
+                .await;
+
+                if suppress_teardown_for_thread.load(std::sync::atomic::Ordering::SeqCst) {
+                    drop(launch_credentials);
+                    return;
+                }
+
+                if let Some(selection) = selection.as_ref() {
+                    selection.finalize(&conn_id, &state_clone).await;
+                }
+
+                if let Some(inj) = delegation_for_cleanup {
+                    let token = {
+                        let snap = state_clone.read().await;
+                        snap.delegation_token.clone()
+                    };
+                    if let Some(tok) = token {
+                        inj.tokens.revoke(&tok).await;
+                        crate::acp::ext_tools::release_launch_tools(&tok);
+                    }
+                    inj.broker.cancel_by_parent(&conn_id).await;
+                    inj.questions.cancel_questions_by_parent(&conn_id).await;
+                    inj.plan_approvals
+                        .cancel_plan_approvals_by_parent(&conn_id)
+                        .await;
+                }
+                drop(launch_credentials);
+                crate::acp::ext_launch::release_fork_credentials(&conn_id);
+
+                if let Err(e) = result {
+                    let code = e.code().map(String::from);
+                    emit_with_state(
+                        &state_clone,
+                        &emitter_clone,
+                        AcpEvent::Error {
+                            message: e.to_string(),
+                            agent_type: agent_type.to_string(),
+                            code,
+                            details: None,
+                            terminal: true,
+                        },
+                    )
+                    .await;
+                    emit_with_state(
+                        &state_clone,
+                        &emitter_clone,
+                        AcpEvent::StatusChanged {
+                            status: ConnectionStatus::Error,
+                        },
+                    )
+                    .await;
+                }
+
+                emit_with_state(
+                    &state_clone,
+                    &emitter_clone,
+                    AcpEvent::StatusChanged {
+                        status: ConnectionStatus::Disconnected,
+                    },
+                )
+                .await;
+            });
+        });
+
+    if let Err(e) = connection_thread {
+        tracing::error!(target: "codeg_lib::acp::connection", "[ACP] failed to spawn Antigravity respawn driver thread: {e}");
+        return Err(AcpError::SpawnFailed(format!(
+            "connection driver thread: {e}"
+        )));
+    }
+
+    Ok((respawn_ready_rx, old_child_pid))
 }
 
 /// The agent request a permission card answers. `Acp` is a real ACP
@@ -5560,20 +6001,78 @@ fn map_session_modes(mode_state: &SessionModeState) -> SessionModeStateInfo {
     }
 }
 
+/// Append the synthetic `"turbo"` mode to Antigravity's `SessionModeStateInfo`
+/// (idempotently) and report `current_mode_id = "turbo"` when the process was
+/// launched in Turbo mode (`--dangerously-skip-permissions`, no `--sandbox`).
+fn augment_antigravity_session_modes(modes: &mut SessionModeStateInfo, turbo_active: bool) {
+    if !modes
+        .available_modes
+        .iter()
+        .any(|m| m.id == ANTIGRAVITY_TURBO_MODE_ID)
+    {
+        modes.available_modes.push(SessionModeInfo {
+            id: ANTIGRAVITY_TURBO_MODE_ID.to_string(),
+            name: ANTIGRAVITY_TURBO_MODE_NAME.to_string(),
+            description: Some(ANTIGRAVITY_TURBO_MODE_DESCRIPTION.to_string()),
+        });
+    }
+    if turbo_active {
+        modes.current_mode_id = ANTIGRAVITY_TURBO_MODE_ID.to_string();
+    }
+}
+
+/// Append the synthetic `"turbo"` choice to any Antigravity `mode` select
+/// config option (idempotently) and report `current_value = "turbo"` when the
+/// process was launched in Turbo mode.
+fn augment_antigravity_config_options(
+    config_options: &mut [SessionConfigOptionInfo],
+    turbo_active: bool,
+) {
+    for option in config_options.iter_mut() {
+        if option.category.as_deref() != Some("mode") && option.id != "mode" {
+            continue;
+        }
+        let SessionConfigKindInfo::Select(select) = &mut option.kind else {
+            continue;
+        };
+        let has_turbo = select
+            .options
+            .iter()
+            .any(|o| o.value == ANTIGRAVITY_TURBO_MODE_ID)
+            || select.groups.iter().any(|g| {
+                g.options
+                    .iter()
+                    .any(|o| o.value == ANTIGRAVITY_TURBO_MODE_ID)
+            });
+        if !has_turbo {
+            select.options.push(SessionConfigSelectOptionInfo {
+                value: ANTIGRAVITY_TURBO_MODE_ID.to_string(),
+                name: ANTIGRAVITY_TURBO_MODE_NAME.to_string(),
+                description: Some(ANTIGRAVITY_TURBO_MODE_DESCRIPTION.to_string()),
+                reasoning_efforts: None,
+            });
+        }
+        if turbo_active {
+            select.current_value = ANTIGRAVITY_TURBO_MODE_ID.to_string();
+        }
+    }
+}
+
 async fn emit_session_modes(
     state: &Arc<RwLock<SessionState>>,
     emitter: &EventEmitter,
     modes: &Option<SessionModeState>,
 ) {
     if let Some(mode_state) = modes {
-        emit_with_state(
-            state,
-            emitter,
-            AcpEvent::SessionModes {
-                modes: map_session_modes(mode_state),
-            },
-        )
-        .await;
+        let mut mapped = map_session_modes(mode_state);
+        let (agent_type, turbo_active) = {
+            let guard = state.read().await;
+            (guard.agent_type, guard.antigravity_turbo_active)
+        };
+        if agent_type == AgentType::Antigravity {
+            augment_antigravity_session_modes(&mut mapped, turbo_active);
+        }
+        emit_with_state(state, emitter, AcpEvent::SessionModes { modes: mapped }).await;
     }
 }
 
@@ -6232,12 +6731,13 @@ async fn emit_config_options(
     // Drop what this launch froze BEFORE mapping, so every producer of this
     // event — establishment, the answer to a set, and the agent's own
     // `config_option_update` push — is filtered by one rule.
-    let (pinned, pi_enabled_model_patterns, agent_type) = {
+    let (pinned, pi_enabled_model_patterns, agent_type, antigravity_turbo_active) = {
         let guard = state.read().await;
         (
             guard.env_pinned_config_option_ids.clone(),
             guard.pi_enabled_model_patterns.clone(),
             guard.agent_type,
+            guard.antigravity_turbo_active,
         )
     };
     let visible = visible_config_options(&pinned, config_options);
@@ -6262,6 +6762,8 @@ async fn emit_config_options(
     let mut config_options = map_session_config_options(&visible);
     if agent_type == AgentType::Trae {
         attach_trae_max_mode(state, &visible, &mut config_options).await;
+    } else if agent_type == AgentType::Antigravity {
+        augment_antigravity_config_options(&mut config_options, antigravity_turbo_active);
     }
     emit_with_state(
         state,
@@ -7505,8 +8007,52 @@ async fn set_config_option_for_agent(
         AgentType::Trae => {
             set_trae_config_option(cx, session_id, state, emitter, config_id, value_id).await
         }
+        AgentType::Antigravity => {
+            set_antigravity_config_option(cx, session_id, state, emitter, config_id, value_id).await
+        }
         _ => set_session_config_option(cx, session_id, state, emitter, config_id, value_id).await,
     }
+}
+
+/// Apply a composer selector change for Antigravity.
+///
+/// `agy acp` rejects `"turbo"` on the wire: Turbo is a process-launch flag
+/// (`--dangerously-skip-permissions`, without `--sandbox`) handled by
+/// `ConnectionManager` respawn when crossing the boundary. If `"turbo"` arrives
+/// on an already-turbo connection, confirm it as a no-op without forwarding.
+async fn set_antigravity_config_option(
+    cx: &ConnectionTo<Agent>,
+    session_id: &SessionId,
+    state: &Arc<RwLock<SessionState>>,
+    emitter: &EventEmitter,
+    config_id: String,
+    value_id: String,
+) -> Result<SetterOutcome, agent_client_protocol::Error> {
+    let (is_mode_option, turbo_active) = {
+        let guard = state.read().await;
+        let is_mode = config_id == "mode"
+            || guard.config_options.as_ref().is_some_and(|opts| {
+                opts.iter()
+                    .any(|o| o.id == config_id && o.category.as_deref() == Some("mode"))
+            });
+        (is_mode, guard.antigravity_turbo_active)
+    };
+    if is_mode_option {
+        if value_id == ANTIGRAVITY_TURBO_MODE_ID {
+            if turbo_active {
+                return Ok(SetterOutcome::Confirmed {
+                    current: ANTIGRAVITY_TURBO_MODE_ID.to_string(),
+                });
+            }
+            return Err(agent_client_protocol::Error::invalid_params()
+                .data("Switching Antigravity to Turbo mode requires respawning the session"));
+        }
+        if turbo_active {
+            return Err(agent_client_protocol::Error::invalid_params()
+                .data("Leaving Antigravity Turbo mode requires respawning the session"));
+        }
+    }
+    set_session_config_option(cx, session_id, state, emitter, config_id, value_id).await
 }
 
 /// Apply a composer selector change for Kiro. Each synthesized selector goes
@@ -15612,12 +16158,22 @@ async fn apply_preferred_session_options(
     let mut options = initial_config_options;
     // Ids this launch must not replay a saved preference for — see
     // `config_option_never_replayed`, which the option probe shares.
-    let (pinned, agent_type) = {
+    let (pinned, agent_type, antigravity_turbo_active) = {
         let guard = state.read().await;
-        (guard.env_pinned_config_option_ids.clone(), guard.agent_type)
+        (
+            guard.env_pinned_config_option_ids.clone(),
+            guard.agent_type,
+            guard.antigravity_turbo_active,
+        )
     };
     let never_replayed =
         |config_id: &str| config_option_never_replayed(agent_type, &pinned, config_id);
+    // `agy acp` rejects `"turbo"` over ACP, and when launched in Turbo mode we
+    // must not replay a stale non-turbo mode over it either.
+    let skip_antigravity_mode = |value: &str| {
+        agent_type == AgentType::Antigravity
+            && (antigravity_turbo_active || value == ANTIGRAVITY_TURBO_MODE_ID)
+    };
     // When the agent's own mode selector is among the saved options, the replay
     // below restores the mode through it, and the saved legacy mode is not sent
     // as well: a row saved before the session followed that selector can hold
@@ -15640,7 +16196,9 @@ async fn apply_preferred_session_options(
                     })
         })
     });
-    if let Some(pref_mode) = preferred_mode_id.filter(|_| !mode_restored_by_option) {
+    if let Some(pref_mode) =
+        preferred_mode_id.filter(|mode| !mode_restored_by_option && !skip_antigravity_mode(mode))
+    {
         let needs_apply = session
             .modes()
             .as_ref()
@@ -15705,6 +16263,19 @@ async fn apply_preferred_session_options(
             tracing::info!(target: "codeg_lib::acp::connection", 
                 "[ACP] skipping preferred config '{config_id}'='{value_id}' on connect: \
                  codeg owns this option rather than the composer"
+            );
+            continue;
+        }
+        let is_antigravity_mode_option = agent_type == AgentType::Antigravity
+            && (config_id == "mode"
+                || options
+                    .iter()
+                    .find(|o| o.id.to_string() == *config_id)
+                    .is_some_and(is_mode_config_option));
+        if is_antigravity_mode_option && skip_antigravity_mode(value_id) {
+            tracing::info!(target: "codeg_lib::acp::connection",
+                "[ACP][Antigravity] skipping preferred mode config '{config_id}'='{value_id}' \
+                 on connect (turbo_active={antigravity_turbo_active})"
             );
             continue;
         }
@@ -20073,6 +20644,26 @@ async fn run_conversation_loop(
                                     let _ = reply.send(settled);
                                 }
                                 Some(ConnectionCommand::SetMode { mode_id, reply }) => {
+                                    if agent_type == AgentType::Antigravity {
+                                        let turbo_active =
+                                            state.read().await.antigravity_turbo_active;
+                                        if mode_id == ANTIGRAVITY_TURBO_MODE_ID && turbo_active {
+                                            send_setter_reply(
+                                                reply,
+                                                Ok(SetterOutcome::Confirmed {
+                                                    current: ANTIGRAVITY_TURBO_MODE_ID.to_string(),
+                                                }),
+                                            );
+                                            continue;
+                                        }
+                                        if (mode_id == ANTIGRAVITY_TURBO_MODE_ID) != turbo_active {
+                                            send_setter_reply(
+                                                reply,
+                                                Err("Switching Antigravity across Turbo mode requires respawning the session".to_string()),
+                                            );
+                                            continue;
+                                        }
+                                    }
                                     let req = SetSessionModeRequest::new(sid.clone(), mode_id.clone());
                                     let outcome = match cx.send_request_to(Agent, req).block_task().await {
                                         Ok(_) => {
@@ -20593,6 +21184,25 @@ async fn run_conversation_loop(
                 let _ = reply.send(settled);
             }
             Some(ConnectionCommand::SetMode { mode_id, reply }) => {
+                if agent_type == AgentType::Antigravity {
+                    let turbo_active = state.read().await.antigravity_turbo_active;
+                    if mode_id == ANTIGRAVITY_TURBO_MODE_ID && turbo_active {
+                        send_setter_reply(
+                            reply,
+                            Ok(SetterOutcome::Confirmed {
+                                current: ANTIGRAVITY_TURBO_MODE_ID.to_string(),
+                            }),
+                        );
+                        continue;
+                    }
+                    if (mode_id == ANTIGRAVITY_TURBO_MODE_ID) != turbo_active {
+                        send_setter_reply(
+                            reply,
+                            Err("Switching Antigravity across Turbo mode requires respawning the session".to_string()),
+                        );
+                        continue;
+                    }
+                }
                 let outcome = match set_session_mode(session, state, emitter, mode_id.clone()).await
                 {
                     // `set_session_mode` only returns once the agent answered.
@@ -27801,6 +28411,49 @@ mod kiro_ext_tests {
     }
 
     #[test]
+    fn antigravity_resolve_turbo_precedence() {
+        let env = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                .collect()
+        };
+        let global_turbo = env(&[(ANTIGRAVITY_SKIP_PERMISSIONS_ENV, "1")]);
+        let global_default = env(&[(ANTIGRAVITY_SKIP_PERMISSIONS_ENV, "0")]);
+        let empty = BTreeMap::new();
+
+        // Explicit preferred_config_values["mode"] wins over everything.
+        assert!(resolve_antigravity_turbo(
+            &global_default,
+            Some("default"),
+            &env(&[("mode", ANTIGRAVITY_TURBO_MODE_ID)]),
+        ));
+        assert!(!resolve_antigravity_turbo(
+            &global_turbo,
+            Some(ANTIGRAVITY_TURBO_MODE_ID),
+            &env(&[("mode", "auto")]),
+        ));
+
+        // Explicit preferred_mode_id wins over global env when config option is absent/empty.
+        assert!(resolve_antigravity_turbo(
+            &empty,
+            Some(ANTIGRAVITY_TURBO_MODE_ID),
+            &empty,
+        ));
+        assert!(!resolve_antigravity_turbo(
+            &global_turbo,
+            Some("plan"),
+            &env(&[("mode", "  ")]),
+        ));
+
+        // Unset / blank session preferences fall back to global env.
+        assert!(resolve_antigravity_turbo(&global_turbo, None, &empty));
+        assert!(resolve_antigravity_turbo(&global_turbo, Some(""), &empty));
+        assert!(!resolve_antigravity_turbo(&global_default, None, &empty));
+        assert!(!resolve_antigravity_turbo(&empty, None, &empty));
+    }
+
+    #[test]
     fn antigravity_knobs_map_to_their_launch_flags() {
         let env = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
             pairs
@@ -27808,24 +28461,41 @@ mod kiro_ext_tests {
                 .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
                 .collect()
         };
-        assert!(antigravity_knob_args(&env(&[])).is_empty());
-        assert!(antigravity_knob_args(&env(&[
-            (ANTIGRAVITY_SKIP_PERMISSIONS_ENV, "0"),
-            (ANTIGRAVITY_SANDBOX_ENV, "0"),
-            (ANTIGRAVITY_DISABLE_TELEMETRY_ENV, "no"),
-        ]))
+        assert!(antigravity_knob_args(&env(&[]), false).is_empty());
+        assert!(antigravity_knob_args(
+            &env(&[
+                (ANTIGRAVITY_SKIP_PERMISSIONS_ENV, "0"),
+                (ANTIGRAVITY_SANDBOX_ENV, "0"),
+                (ANTIGRAVITY_DISABLE_TELEMETRY_ENV, "no"),
+            ]),
+            false,
+        )
         .is_empty());
+        // Turbo guarantees `--dangerously-skip-permissions` and suppresses
+        // `--sandbox` even when `AGY_SANDBOX="1"` is set.
         assert_eq!(
-            antigravity_knob_args(&env(&[
-                (ANTIGRAVITY_DISABLE_TELEMETRY_ENV, "true"),
-                (ANTIGRAVITY_SANDBOX_ENV, "1"),
-                (ANTIGRAVITY_SKIP_PERMISSIONS_ENV, "1"),
-            ])),
-            vec![
-                "--dangerously-skip-permissions",
-                "--sandbox",
-                "--disable-telemetry"
-            ]
+            antigravity_knob_args(
+                &env(&[
+                    (ANTIGRAVITY_DISABLE_TELEMETRY_ENV, "true"),
+                    (ANTIGRAVITY_SANDBOX_ENV, "1"),
+                    (ANTIGRAVITY_SKIP_PERMISSIONS_ENV, "1"),
+                ]),
+                true,
+            ),
+            vec!["--dangerously-skip-permissions", "--disable-telemetry"]
+        );
+        // Non-turbo omits `--dangerously-skip-permissions` even if global env
+        // is `"1"`, and honors `AGY_SANDBOX`.
+        assert_eq!(
+            antigravity_knob_args(
+                &env(&[
+                    (ANTIGRAVITY_DISABLE_TELEMETRY_ENV, "true"),
+                    (ANTIGRAVITY_SANDBOX_ENV, "1"),
+                    (ANTIGRAVITY_SKIP_PERMISSIONS_ENV, "1"),
+                ]),
+                false,
+            ),
+            vec!["--sandbox", "--disable-telemetry"]
         );
     }
 
@@ -27836,7 +28506,7 @@ mod kiro_ext_tests {
     #[test]
     fn antigravity_launch_args_carry_the_panel_knobs_and_the_gemini_dir() {
         let mut args: Vec<String> = vec!["acp".to_string()];
-        antigravity_launch_args(&mut args, &BTreeMap::new());
+        antigravity_launch_args(&mut args, &BTreeMap::new(), false);
         assert_eq!(args, vec!["acp"], "nothing set: the CLI's own defaults");
 
         let runtime = BTreeMap::from([
@@ -27852,12 +28522,24 @@ mod kiro_ext_tests {
             ("GEMINI_HOME".to_string(), "/custom/gemini".to_string()),
         ]);
         let mut args: Vec<String> = vec!["acp".to_string()];
-        antigravity_launch_args(&mut args, &runtime);
+        antigravity_launch_args(&mut args, &runtime, true);
         assert_eq!(
             args,
             vec![
                 "acp",
                 "--dangerously-skip-permissions",
+                "--disable-telemetry",
+                "--gemini-dir",
+                "/custom/gemini",
+            ]
+        );
+
+        let mut non_turbo_args: Vec<String> = vec!["acp".to_string()];
+        antigravity_launch_args(&mut non_turbo_args, &runtime, false);
+        assert_eq!(
+            non_turbo_args,
+            vec![
+                "acp",
                 "--sandbox",
                 "--disable-telemetry",
                 "--gemini-dir",
@@ -28007,6 +28689,108 @@ mod kiro_ext_tests {
         assert_eq!(bare, vec!["acp", "--force"]);
     }
 
+    #[test]
+    fn antigravity_synthetic_turbo_augments_modes_and_config_options() {
+        let mut modes = SessionModeStateInfo {
+            current_mode_id: "default".to_string(),
+            available_modes: vec![
+                SessionModeInfo {
+                    id: "default".to_string(),
+                    name: "Default".to_string(),
+                    description: None,
+                },
+                SessionModeInfo {
+                    id: "auto".to_string(),
+                    name: "Auto".to_string(),
+                    description: None,
+                },
+            ],
+        };
+        augment_antigravity_session_modes(&mut modes, false);
+        assert_eq!(modes.current_mode_id, "default");
+        assert_eq!(modes.available_modes.len(), 3);
+        assert_eq!(modes.available_modes[2].id, ANTIGRAVITY_TURBO_MODE_ID);
+        assert_eq!(modes.available_modes[2].name, ANTIGRAVITY_TURBO_MODE_NAME);
+
+        // Idempotent and overrides current_mode_id when turbo_active=true.
+        augment_antigravity_session_modes(&mut modes, true);
+        assert_eq!(modes.current_mode_id, ANTIGRAVITY_TURBO_MODE_ID);
+        assert_eq!(modes.available_modes.len(), 3);
+
+        let mut options = vec![
+            SessionConfigOptionInfo {
+                id: "mode".to_string(),
+                name: "Mode".to_string(),
+                description: None,
+                category: Some("mode".to_string()),
+                kind: SessionConfigKindInfo::Select(SessionConfigSelectInfo {
+                    current_value: "default".to_string(),
+                    options: vec![
+                        SessionConfigSelectOptionInfo {
+                            value: "default".to_string(),
+                            name: "Default".to_string(),
+                            description: None,
+                            reasoning_efforts: None,
+                        },
+                        SessionConfigSelectOptionInfo {
+                            value: "plan".to_string(),
+                            name: "Plan".to_string(),
+                            description: None,
+                            reasoning_efforts: None,
+                        },
+                    ],
+                    groups: Vec::new(),
+                }),
+                recommended_value: None,
+            },
+            SessionConfigOptionInfo {
+                id: "model".to_string(),
+                name: "Model".to_string(),
+                description: None,
+                category: Some("model".to_string()),
+                kind: SessionConfigKindInfo::Select(SessionConfigSelectInfo {
+                    current_value: "gemini-2.5-pro".to_string(),
+                    options: vec![SessionConfigSelectOptionInfo {
+                        value: "gemini-2.5-pro".to_string(),
+                        name: "Gemini 2.5 Pro".to_string(),
+                        description: None,
+                        reasoning_efforts: None,
+                    }],
+                    groups: Vec::new(),
+                }),
+                recommended_value: None,
+            },
+        ];
+
+        augment_antigravity_config_options(&mut options, false);
+        match &options[0].kind {
+            SessionConfigKindInfo::Select(sel) => {
+                assert_eq!(sel.current_value, "default");
+                assert_eq!(sel.options.len(), 3);
+                assert_eq!(sel.options[2].value, ANTIGRAVITY_TURBO_MODE_ID);
+            }
+            other => panic!("expected select, got {other:?}"),
+        }
+        // Non-mode options are untouched.
+        match &options[1].kind {
+            SessionConfigKindInfo::Select(sel) => {
+                assert_eq!(sel.current_value, "gemini-2.5-pro");
+                assert_eq!(sel.options.len(), 1);
+            }
+            other => panic!("expected select, got {other:?}"),
+        }
+
+        // Idempotent and overrides current_value when turbo_active=true.
+        augment_antigravity_config_options(&mut options, true);
+        match &options[0].kind {
+            SessionConfigKindInfo::Select(sel) => {
+                assert_eq!(sel.current_value, ANTIGRAVITY_TURBO_MODE_ID);
+                assert_eq!(sel.options.len(), 3);
+            }
+            other => panic!("expected select, got {other:?}"),
+        }
+    }
+
     /// The `Binary` launch branch — the one Antigravity takes now, whether it
     /// runs codeg's copy or falls back to the user's `agy` — must apply the
     /// panel's policy. This is a source-level guard because the branch only
@@ -28033,7 +28817,9 @@ mod kiro_ext_tests {
             "a managed Antigravity launch must filter credentials by the panel's auth method"
         );
         assert!(
-            binary_branch.contains("antigravity_launch_args(&mut cmd_args, runtime_env)"),
+            binary_branch.contains(
+                "antigravity_launch_args(&mut cmd_args, runtime_env, antigravity_turbo_active)"
+            ),
             "a managed Antigravity launch must carry the panel's knobs and `--gemini-dir`"
         );
     }
@@ -32904,7 +33690,10 @@ async fn emit_conversation_update(
             }
         }
         SessionUpdate::CurrentModeUpdate(update) => {
-            let mode_id = update.current_mode_id.to_string();
+            let mut mode_id = update.current_mode_id.to_string();
+            if agent_type == AgentType::Antigravity && state.read().await.antigravity_turbo_active {
+                mode_id = ANTIGRAVITY_TURBO_MODE_ID.to_string();
+            }
             sync_synthesized_mode_option(state, emitter, &mode_id).await;
             emit_with_state(state, emitter, AcpEvent::ModeChanged { mode_id }).await;
         }
@@ -33502,6 +34291,7 @@ mod tests {
             connections: Arc::clone(&connections),
             connection_id: "conn".to_string(),
             runtime: rt.handle().clone(),
+            suppress_teardown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
 
         std::thread::spawn(move || drop(guard))
@@ -33540,8 +34330,27 @@ mod tests {
             connections: Arc::clone(&connections),
             connection_id: "conn".to_string(),
             runtime: rt.handle().clone(),
+            suppress_teardown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         });
         assert!(connections.blocking_lock().is_empty());
+    }
+
+    #[test]
+    fn cleanup_guard_preserves_entry_when_teardown_suppressed() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime");
+        let connections = Arc::new(tokio::sync::Mutex::new(HashMap::from([(
+            "conn".to_string(),
+            (),
+        )])));
+        drop(ConnectionCleanupGuard {
+            connections: Arc::clone(&connections),
+            connection_id: "conn".to_string(),
+            runtime: rt.handle().clone(),
+            suppress_teardown: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        });
+        assert!(connections.blocking_lock().contains_key("conn"));
     }
 
     // ── PermissionQueue (#442) ──────────────────────────────────────────────
@@ -55547,6 +56356,7 @@ mod tests {
             &tail,
             None,
             false,
+            false,
         )
         .await
         .expect("Qoder's launch builds");
@@ -55596,7 +56406,7 @@ mod tests {
             temp_env::async_with_vars([("PATH", Some(path.as_os_str()))], async {
                 let tail = Arc::new(StderrTail::new());
                 let (agent, _) =
-                    build_agent(AgentType::Qoder, &env, &workspace, &tail, None, false)
+                    build_agent(AgentType::Qoder, &env, &workspace, &tail, None, false, false)
                         .await
                         .unwrap();
                 let (stdin, mut stdout, mut stderr, mut child) = agent.spawn_process().unwrap();

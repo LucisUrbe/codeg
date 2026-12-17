@@ -1181,6 +1181,7 @@
       "permissionModeTurboHint": "`agy acp --dangerously-skip-permissions` で起動します。確認なしで全ツールの権限リクエストを自動承認します（明示的な deny ルールとシステム拒否リストは引き続き有効）。新しいセッションから反映されます。",
       "sandboxLabel": "ターミナルサンドボックス",
       "sandboxHint": "`agy acp --sandbox` で起動します。エージェントが実行するターミナルコマンドに CLI のサンドボックス制限がかかります。新しいセッションから有効です。",
+      "sandboxDisabledByTurboHint": "Turbo モード有効時はターミナルサンドボックスが自動的に無効になります（`--sandbox` は付与されません）。",
       "telemetryTitle": "テレメトリを無効化",
       "telemetryHint": "`agy acp --disable-telemetry` で起動し、CLI は利用状況のテレメトリを送信しません。新しいセッションから有効です。",
       "headless": {
