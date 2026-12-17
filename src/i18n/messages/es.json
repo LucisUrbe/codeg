@@ -2599,7 +2599,11 @@
       "backToParent": "Volver al padre",
       "openInTab": "Abrir en pestaña",
       "close": "Cerrar subagente",
-      "nativeTitle": "Sesión de subagente"
+      "nativeTitle": "Sesión de subagente",
+      "stop": "Detener",
+      "stopping": "Deteniendo…",
+      "stopFailed": "No se pudo detener el subagente. Puede que ya haya terminado.",
+      "awaitingUser": "esperando al usuario"
     },
     "conversationCard": {
       "untitledConversation": "Conversación sin título",

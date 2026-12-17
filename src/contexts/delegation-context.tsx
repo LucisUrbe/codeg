@@ -45,7 +45,10 @@ import {
   type AcpEventDelivery,
   useAcpActions,
   useAcpEvent,
+  useOptionalConnectionStore,
 } from "@/contexts/acp-connections-context"
+import { extractChildTelemetry } from "@/lib/child-telemetry"
+import { rememberChildTelemetry } from "@/lib/child-telemetry-cache"
 
 export type DelegationStatus = "running" | "ok" | "err"
 
@@ -135,6 +138,7 @@ const CHILD_DETACH_GRACE_MS = 2_000
 
 export function DelegationProvider({ children }: { children: ReactNode }) {
   const { attachDelegationChild, detachDelegationChild } = useAcpActions()
+  const connectionStore = useOptionalConnectionStore()
   const [byToolUseId, setByToolUseId] = useState<
     Map<string, DelegationBinding>
   >(() => new Map())
@@ -145,12 +149,16 @@ export function DelegationProvider({ children }: { children: ReactNode }) {
   // keeps the subscription stable across React's StrictMode double-effect).
   const attachRef = useRef(attachDelegationChild)
   const detachRef = useRef(detachDelegationChild)
+  const connectionStoreRef = useRef(connectionStore)
   useEffect(() => {
     attachRef.current = attachDelegationChild
   }, [attachDelegationChild])
   useEffect(() => {
     detachRef.current = detachDelegationChild
   }, [detachDelegationChild])
+  useEffect(() => {
+    connectionStoreRef.current = connectionStore
+  }, [connectionStore])
 
   // Pending detach timers — one per parent_tool_use_id. Started on
   // `delegation_completed`, cleared if a fresh `delegation_started`
@@ -254,9 +262,41 @@ export function DelegationProvider({ children }: { children: ReactNode }) {
         // before the parent UI falls back to the DB-persisted view.
         const parentToolUseId = envelope.parent_tool_use_id
         const childConnectionId = envelope.child_connection_id
+        const childConversationId = envelope.child_conversation_id
+        // Retain the child's last-known verified telemetry (model + context
+        // occupancy) so it survives the synthetic connection teardown below.
+        const snapshotNow = extractChildTelemetry(
+          connectionStoreRef.current?.getConnection(childConnectionId)
+        )
+        if (snapshotNow.model != null || snapshotNow.usage != null) {
+          rememberChildTelemetry(
+            {
+              conversationId: childConversationId,
+              connectionId: childConnectionId,
+            },
+            snapshotNow
+          )
+        }
         cancelDetachTimer(parentToolUseId)
         const timer = setTimeout(() => {
           detachTimersRef.current.delete(parentToolUseId)
+          // Re-read right before teardown: the final usage/model update may
+          // have landed during the grace window.
+          const snapshotBeforeDetach = extractChildTelemetry(
+            connectionStoreRef.current?.getConnection(childConnectionId)
+          )
+          if (
+            snapshotBeforeDetach.model != null ||
+            snapshotBeforeDetach.usage != null
+          ) {
+            rememberChildTelemetry(
+              {
+                conversationId: childConversationId,
+                connectionId: childConnectionId,
+              },
+              snapshotBeforeDetach
+            )
+          }
           detachRef.current(childConnectionId)
         }, CHILD_DETACH_GRACE_MS)
         detachTimersRef.current.set(parentToolUseId, timer)

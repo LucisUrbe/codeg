@@ -357,6 +357,8 @@ function DelegationStepRow({
           childConnectionId={model.childConnectionId}
           identity={model.identity}
           kickoffTask={model.task}
+          status={model.status}
+          errorCode={model.errorCode}
         />
       ) : null}
     </>

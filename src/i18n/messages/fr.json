@@ -2599,7 +2599,11 @@
       "backToParent": "Retour au parent",
       "openInTab": "Ouvrir dans un onglet",
       "close": "Fermer le sous-agent",
-      "nativeTitle": "Session du sous-agent"
+      "nativeTitle": "Session du sous-agent",
+      "stop": "Arrêter",
+      "stopping": "Arrêt…",
+      "stopFailed": "Impossible d'arrêter le sous-agent. Il est peut-être déjà terminé.",
+      "awaitingUser": "en attente de l'utilisateur"
     },
     "conversationCard": {
       "untitledConversation": "Conversation sans titre",

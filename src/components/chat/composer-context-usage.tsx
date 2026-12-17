@@ -12,6 +12,7 @@ import { useTranslations } from "next-intl"
 import { useShallow } from "zustand/react/shallow"
 import {
   useConnectionStore,
+  useOptionalConnectionStore,
   type ConnectionStoreApi,
   type LiveMessage,
 } from "@/contexts/acp-connections-context"
@@ -27,6 +28,10 @@ import { estimateItemCost, resolveRate } from "@/lib/model-api-rates"
 import type { AgentType, MessageTurn, TurnUsage } from "@/lib/types"
 import { formatTokenCount } from "@/lib/token-format"
 import { formatContextWindowPercent } from "@/lib/context-window"
+import {
+  resolveContextWindow,
+  type SessionUsagePair,
+} from "@/lib/session-context-usage"
 import {
   CACHE_HIT_RATE_DIGITS,
   cacheHitRatio,
@@ -166,21 +171,21 @@ function TurnSummaryCard({
 }
 
 function LiveTurnSummary({
-  tabId,
+  connectionId,
   store,
 }: {
-  tabId: string
+  connectionId: string
   store: ConnectionStoreApi
 }) {
   const t = useTranslations("Folder.statusBar.tokens")
   const liveStartedAt =
-    store.getConnection(tabId)?.liveMessage?.startedAt ?? null
+    store.getConnection(connectionId)?.liveMessage?.startedAt ?? null
   const [now, setNow] = useState(() => Date.now())
   const readMessage = useCallback((): LiveMessage | null => {
-    const conn = store.getConnection(tabId)
+    const conn = store.getConnection(connectionId)
     if (conn?.status !== "prompting") return null
     return conn.liveMessage ?? null
-  }, [store, tabId])
+  }, [store, connectionId])
   const speed = useTokenOutputSpeed(null, false, readMessage)
 
   useEffect(() => {
@@ -309,40 +314,40 @@ function LastTurnSummary({
   return <TurnSummaryCard title={t("turnSummary")} rows={rows} />
 }
 
-function ComposerTurnSummary({
-  tabId,
+function SessionTurnSummary({
+  connectionId,
   store,
   runtimeConversationId,
   telemetryConversationId,
 }: {
-  tabId: string | null
-  store: ConnectionStoreApi
+  connectionId: string | null
+  store: ConnectionStoreApi | null
   runtimeConversationId: number | null
   telemetryConversationId: number | null
 }) {
   const subscribeConn = useCallback(
     (cb: () => void) => {
-      if (!tabId) return () => {}
-      return store.subscribeKey(tabId, cb)
+      if (!connectionId || !store) return () => {}
+      return store.subscribeKey(connectionId, cb)
     },
-    [store, tabId]
+    [store, connectionId]
   )
   const getLiveStreamingId = useCallback(() => {
-    if (!tabId) return null
-    const conn = store.getConnection(tabId)
+    if (!connectionId || !store) return null
+    const conn = store.getConnection(connectionId)
     if (conn?.status !== "prompting") return null
     return conn.liveMessage?.id ?? null
-  }, [store, tabId])
+  }, [store, connectionId])
   const liveStreamingId = useSyncExternalStore(
     subscribeConn,
     getLiveStreamingId,
     getLiveStreamingId
   )
-  if (liveStreamingId && tabId) {
+  if (liveStreamingId && connectionId && store) {
     return (
       <LiveTurnSummary
-        key={`${tabId}:${liveStreamingId}`}
-        tabId={tabId}
+        key={`${connectionId}:${liveStreamingId}`}
+        connectionId={connectionId}
         store={store}
       />
     )
@@ -355,66 +360,73 @@ function ComposerTurnSummary({
   )
 }
 
-/**
- * Context-window usage circle (+ token breakdown popover) shown in the row below
- * the composer. Scoped to its own conversation via `tabId`: the live context
- * window comes from that tab's connection (`contextKey`), and the fallback /
- * token breakdown from that conversation's own runtime-store session stats — so
- * every loaded/tiled composer shows its own context, not the active one's.
- *
- * With `agentType`, the popover ends with the limits of the account that
- * agent draws on — the session's own login's, once the backend bound it.
- */
-export function ComposerContextUsage({
-  tabId,
-  agentType = null,
-}: {
-  tabId: string | null
+export interface SessionContextUsageProps {
+  /** Runtime conversation id whose per-conversation stats/turns to read. */
+  conversationId: number | null
+  /** Live connection key to read context-window usage from. */
+  connectionId: string | null
+  /**
+   * Last-known context window occupancy retained after a child connection
+   * detaches. Only `{used, size}` — never cumulative token totals.
+   */
+  fallbackUsage?: SessionUsagePair | null
+  /** Optional agent for the account-limits section (composer only). */
   agentType?: AgentType | null
-}) {
+  className?: string
+}
+
+/**
+ * Context-window usage circle (+ token breakdown popover) for an explicit
+ * conversation/connection pair — no tab required. Used by the composer through
+ * `ComposerContextUsage` and by sub-agent viewers with the child's own ids.
+ *
+ * Metrics stay strictly separate: the ring is context-window utilization
+ * (used / max), the breakdown below is cumulative session tokens, and the
+ * optional limits section is the account's quota. Missing/zero occupancy is
+ * treated as absent, never rendered as `0%`.
+ */
+function ContextUsageView({
+  conversationId,
+  connectionId,
+  fallbackUsage = null,
+  agentType = null,
+  className,
+  store,
+}: SessionContextUsageProps & { store: ConnectionStoreApi | null }) {
   const t = useTranslations("Folder.statusBar.tokens")
-  const store = useConnectionStore()
-  // This tab's own conversation → its per-conversation session stats, read
-  // straight from the runtime store where every panel already keeps them (keyed
-  // by the tab's runtime conversation id — the same resolution the panel uses
-  // for `effectiveConversationId`: runtimeConversationId ?? conversationId).
-  // Reading per-conversation (rather than one shared "active session" value) is
-  // what lets every loaded / tiled composer show its own context.
-  const runtimeConversationId = useTabStore((s) => {
-    const tab = s.tabs.find((x) => x.id === tabId)
-    if (!tab || tab.kind !== "conversation") return null
-    return tab.runtimeConversationId ?? tab.conversationId ?? null
-  })
+  // Per-conversation session stats, read straight from the runtime store that
+  // already holds them for every loaded/tiled conversation and viewer.
   const sessionStats = useConversationRuntimeStore((s) =>
-    runtimeConversationId != null
-      ? (s.byConversationId.get(runtimeConversationId)?.sessionStats ?? null)
+    conversationId != null
+      ? (s.byConversationId.get(conversationId)?.sessionStats ?? null)
       : null
   )
   const telemetryConversationId = useConversationRuntimeStore((s) => {
-    if (runtimeConversationId == null) return null
-    const session = s.byConversationId.get(runtimeConversationId)
+    if (conversationId == null) return null
+    const session = s.byConversationId.get(conversationId)
     if (!session) return null
     return (
-      session.dbConversationId ??
-      (runtimeConversationId > 0 ? runtimeConversationId : null)
+      session.dbConversationId ?? (conversationId > 0 ? conversationId : null)
     )
   })
-  const usage = sessionStats?.total_usage
 
   const subscribeConn = useCallback(
     (cb: () => void) => {
-      if (!tabId) return () => {}
-      return store.subscribeKey(tabId, cb)
+      if (!connectionId || !store) return () => {}
+      return store.subscribeKey(connectionId, cb)
     },
-    [store, tabId]
+    [store, connectionId]
   )
   // The connection's `usage` alone, not the connection: the connection is a
   // new object on every event a streaming reply brings, and reading it whole
   // drew this ring and its popover again some forty times a second for figures
   // that change once a turn or so.
   const getUsageSnapshot = useCallback(
-    () => (tabId ? store.getConnection(tabId)?.usage : undefined),
-    [store, tabId]
+    () =>
+      connectionId && store
+        ? store.getConnection(connectionId)?.usage
+        : undefined,
+    [store, connectionId]
   )
   const liveUsage = useSyncExternalStore(
     subscribeConn,
@@ -425,8 +437,11 @@ export function ComposerContextUsage({
   // bound one (a hook may have moved the agent off its configured account):
   // the limits below are that login's.
   const getUsageReportId = useCallback(
-    () => (tabId ? (store.getConnection(tabId)?.usageReportId ?? null) : null),
-    [store, tabId]
+    () =>
+      connectionId && store
+        ? (store.getConnection(connectionId)?.usageReportId ?? null)
+        : null,
+    [store, connectionId]
   )
   const usageReportId = useSyncExternalStore(
     subscribeConn,
@@ -434,31 +449,15 @@ export function ComposerContextUsage({
     getUsageReportId
   )
 
-  const rawLiveUsed = liveUsage?.used ?? null
-  const rawLiveSize = liveUsage?.size ?? null
-  // Treat live used=0 as "no data" so we fall back to sessionStats —
-  // Claude Code sends used=0 for synthetic local commands (/context etc.)
-  const liveContextUsed =
-    rawLiveUsed != null && rawLiveUsed > 0 ? rawLiveUsed : null
-  const liveContextMax =
-    rawLiveSize != null && rawLiveSize > 0 ? rawLiveSize : null
-
-  const contextUsed =
-    liveContextUsed ?? sessionStats?.context_window_used_tokens ?? null
-  const contextMax =
-    liveContextMax ?? sessionStats?.context_window_max_tokens ?? null
-  const contextPercentRaw =
-    (liveContextUsed != null && liveContextMax != null && liveContextMax > 0
-      ? (liveContextUsed / liveContextMax) * 100
-      : sessionStats?.context_window_usage_percent) ??
-    (contextUsed != null && contextMax != null && contextMax > 0
-      ? (contextUsed / contextMax) * 100
-      : null)
-  const contextPercent =
-    contextPercentRaw == null
-      ? null
-      : Math.max(0, Math.min(100, contextPercentRaw))
+  const contextWindow = resolveContextWindow({
+    liveUsage,
+    fallbackUsage,
+    sessionStats,
+  })
+  const { contextUsed, contextMax, contextPercent } = contextWindow
   const hasContext = contextPercent != null
+
+  const usage = sessionStats?.total_usage
   // All-zero counters are "nobody said", not "nothing was spent" — the same
   // judgement the cache rows below already make, applied to the whole section.
   // A session that produced replies cannot have cost zero tokens; qoder zeroes
@@ -539,7 +538,7 @@ export function ComposerContextUsage({
       <PopoverTrigger asChild>
         <button
           title={triggerTitle}
-          className="flex items-center gap-1 hover:text-foreground transition-colors"
+          className={`flex items-center gap-1 hover:text-foreground transition-colors${className ? ` ${className}` : ""}`}
         >
           {hasContext ? (
             <>
@@ -658,10 +657,10 @@ export function ComposerContextUsage({
             </div>
           </>
         ) : null}
-        <ComposerTurnSummary
-          tabId={tabId}
+        <SessionTurnSummary
+          connectionId={connectionId}
           store={store}
-          runtimeConversationId={runtimeConversationId}
+          runtimeConversationId={conversationId}
           telemetryConversationId={telemetryConversationId}
         />
         {agentType ? (
@@ -669,5 +668,54 @@ export function ComposerContextUsage({
         ) : null}
       </PopoverContent>
     </Popover>
+  )
+}
+
+/**
+ * Context-window usage circle for an explicit conversation/connection pair.
+ * Reads the live connection store optionally so non-tab surfaces (docked and
+ * drawer sub-agent viewers) can use it without faking a tab.
+ */
+export function SessionContextUsage(props: SessionContextUsageProps) {
+  const store = useOptionalConnectionStore()
+  return <ContextUsageView {...props} store={store} />
+}
+
+/**
+ * Context-window usage circle (+ token breakdown popover) shown in the row below
+ * the composer. Scoped to its own conversation via `tabId`: the live context
+ * window comes from that tab's connection (`contextKey`), and the fallback /
+ * token breakdown from that conversation's own runtime-store session stats — so
+ * every loaded/tiled composer shows its own context, not the active one's.
+ *
+ * With `agentType`, the popover ends with the limits of the account that
+ * agent draws on — the session's own login's, once the backend bound it.
+ */
+export function ComposerContextUsage({
+  tabId,
+  agentType = null,
+}: {
+  tabId: string | null
+  agentType?: AgentType | null
+}) {
+  const store = useConnectionStore()
+  // This tab's own conversation → its per-conversation session stats, read
+  // straight from the runtime store where every panel already keeps them (keyed
+  // by the tab's runtime conversation id — the same resolution the panel uses
+  // for `effectiveConversationId`: runtimeConversationId ?? conversationId).
+  // Reading per-conversation (rather than one shared "active session" value) is
+  // what lets every loaded / tiled composer show its own context.
+  const runtimeConversationId = useTabStore((s) => {
+    const tab = s.tabs.find((x) => x.id === tabId)
+    if (!tab || tab.kind !== "conversation") return null
+    return tab.runtimeConversationId ?? tab.conversationId ?? null
+  })
+  return (
+    <ContextUsageView
+      conversationId={runtimeConversationId}
+      connectionId={tabId}
+      agentType={agentType}
+      store={store}
+    />
   )
 }

@@ -50,7 +50,13 @@ import {
   useDelegationCardModel,
   type DelegationCardSource,
 } from "@/hooks/use-delegation-card-model"
+import {
+  useChildSessionTelemetry,
+  useModelLabel,
+} from "@/hooks/use-child-session-telemetry"
 import { parseDelegationMeta, parseToolOutput } from "@/lib/delegation-card"
+import { formatContextWindowPercent } from "@/lib/context-window"
+import { validContextPercent } from "@/lib/session-context-usage"
 import { getAgentLabel } from "@/lib/custom-agents"
 import {
   AlertDialog,
@@ -1024,6 +1030,36 @@ function SubAgentRowText({ title, meta }: { title: string; meta?: ReactNode }) {
   )
 }
 
+function SubAgentTelemetryMeta({
+  model,
+  contextPercent,
+}: {
+  model: string | null
+  contextPercent: number | null
+}) {
+  if (model == null && contextPercent == null) return null
+  return (
+    <>
+      {model ? (
+        <>
+          <span aria-hidden="true">·</span>
+          <span className="truncate" title={model}>
+            {model}
+          </span>
+        </>
+      ) : null}
+      {contextPercent != null ? (
+        <>
+          <span aria-hidden="true">·</span>
+          <span className="shrink-0 tabular-nums">
+            {formatContextWindowPercent(contextPercent)}
+          </span>
+        </>
+      ) : null}
+    </>
+  )
+}
+
 function DbChildStaticRow({
   item,
   onOpen,
@@ -1040,6 +1076,12 @@ function DbChildStaticRow({
     status in { in_progress: 1, pending_review: 1, completed: 1, cancelled: 1 }
       ? tStatus(status)
       : child.status
+  const telemetry = useChildSessionTelemetry({
+    conversationId: child.id,
+    connectionId: null,
+    agentType: child.agent_type,
+    fallbackModel: child.model ?? null,
+  })
   return (
     <button
       type="button"
@@ -1062,7 +1104,17 @@ function DbChildStaticRow({
       </SubAgentIconColumn>
       <SubAgentRowText
         title={title}
-        meta={`${getAgentLabel(child.agent_type)} · ${statusLabel}`}
+        meta={
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate">
+              {`${getAgentLabel(child.agent_type)} · ${statusLabel}`}
+            </span>
+            <SubAgentTelemetryMeta
+              model={telemetry.model}
+              contextPercent={telemetry.contextPercent}
+            />
+          </span>
+        }
       />
     </button>
   )
@@ -1083,11 +1135,21 @@ function DbChildLiveRow({
   const title =
     formatConversationTitle(child.title) || model.task || t("untitled")
   const agentLabel = getAgentLabel(model.identity.agentType ?? child.agent_type)
+  const telemetry = useChildSessionTelemetry({
+    conversationId: model.childConversationId,
+    connectionId: model.childConnectionId,
+    agentType: model.identity.agentType ?? child.agent_type,
+    fallbackModel: child.model ?? null,
+  })
   const meta = (
     <span className="flex min-w-0 items-center gap-1.5">
       <span className="truncate">{agentLabel}</span>
       <span aria-hidden="true">·</span>
       <DelegationStatusWord status={model.status} errorCode={model.errorCode} />
+      <SubAgentTelemetryMeta
+        model={telemetry.model}
+        contextPercent={telemetry.contextPercent}
+      />
       {model.task && model.task !== title ? (
         <>
           <span aria-hidden="true">·</span>
@@ -1122,11 +1184,20 @@ function DelegationSubAgentRow({
   const model = useDelegationCardModel(item.source)
   const title = model.task || t("untitled")
   const agentLabel = getAgentLabel(model.identity.agentType ?? "codex")
+  const telemetry = useChildSessionTelemetry({
+    conversationId: model.childConversationId,
+    connectionId: model.childConnectionId,
+    agentType: model.identity.agentType,
+  })
   const meta = (
     <span className="flex min-w-0 items-center gap-1.5">
       <span className="truncate">{agentLabel}</span>
       <span aria-hidden="true">·</span>
       <DelegationStatusWord status={model.status} errorCode={model.errorCode} />
+      <SubAgentTelemetryMeta
+        model={telemetry.model}
+        contextPercent={telemetry.contextPercent}
+      />
     </span>
   )
   return (
@@ -1157,9 +1228,15 @@ function NativeSubAgentRow({
   const subtitle = [session.subagentType, session.description]
     .filter((v, i, arr) => v && (i === 0 || v !== arr[0]))
     .join(" · ")
+  const modelLabel = useModelLabel(session.agentType, session.model ?? null)
+  const contextPercent = validContextPercent(session.contextUsagePct)
   const meta = (
     <span className="flex min-w-0 items-center gap-1.5">
       <span className="truncate">{getAgentLabel(session.agentType)}</span>
+      <SubAgentTelemetryMeta
+        model={modelLabel}
+        contextPercent={contextPercent}
+      />
       {subtitle ? (
         <>
           <span aria-hidden="true">·</span>

@@ -2599,7 +2599,11 @@
       "backToParent": "親に戻る",
       "openInTab": "タブで開く",
       "close": "サブエージェントを閉じる",
-      "nativeTitle": "サブエージェントのセッション"
+      "nativeTitle": "サブエージェントのセッション",
+      "stop": "停止",
+      "stopping": "停止中…",
+      "stopFailed": "サブエージェントを停止できませんでした。既に終了している可能性があります。",
+      "awaitingUser": "ユーザーの応答待ち"
     },
     "conversationCard": {
       "untitledConversation": "無題の会話",

@@ -2599,7 +2599,11 @@
       "backToParent": "Back to parent",
       "openInTab": "Open in tab",
       "close": "Close sub-agent",
-      "nativeTitle": "Sub-agent session"
+      "nativeTitle": "Sub-agent session",
+      "stop": "Stop",
+      "stopping": "Stopping…",
+      "stopFailed": "Couldn't stop the sub-agent. It may have already finished.",
+      "awaitingUser": "awaiting user"
     },
     "conversationCard": {
       "untitledConversation": "Untitled conversation",

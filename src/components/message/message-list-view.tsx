@@ -845,10 +845,14 @@ export function extractThreadNativeAgentSessions(
       if (!prev) {
         byKey.set(key, session)
       } else {
+        const model = session.model ?? prev.model
+        const contextUsagePct = session.contextUsagePct ?? prev.contextUsagePct
         byKey.set(key, {
           ...session,
           subagentType: session.subagentType ?? prev.subagentType,
           description: session.description ?? prev.description,
+          ...(model != null ? { model } : {}),
+          ...(contextUsagePct != null ? { contextUsagePct } : {}),
         })
       }
     }

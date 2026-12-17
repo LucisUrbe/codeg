@@ -208,6 +208,8 @@ export const SubAgentRow = memo(function SubAgentRow({
           childConnectionId={childConnectionId}
           identity={identity}
           kickoffTask={task}
+          status={status}
+          errorCode={errorCode}
         />
       )}
     </>

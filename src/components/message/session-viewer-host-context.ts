@@ -32,6 +32,10 @@ export interface AgentSessionRequest {
   agentType: AgentType
   subagentType?: string | null
   description?: string | null
+  /** Verified read-only model advertised by the launch call, when known. */
+  model?: string | null
+  /** Verified read-only context occupancy % (e.g. Grok progress), when known. */
+  contextUsagePct?: number | null
   /**
    * Whether to keep re-reading the child's transcript.
    *
