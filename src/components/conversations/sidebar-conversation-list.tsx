@@ -1263,6 +1263,10 @@ export function SidebarConversationList({
   const [conversationExpanded, setConversationExpanded] = useState<Set<number>>(
     () => new Set()
   )
+  const conversationExpandedRef = useRef(conversationExpanded)
+  // Parents the user explicitly collapsed this session: the conservative
+  // first-live-child auto-expand must never re-open them.
+  const manuallyCollapsedRef = useRef<Set<number>>(new Set())
   const [childrenByParent, setChildrenByParent] = useState<
     Map<number, DbConversationSummary[]>
   >(() => new Map())
@@ -1276,6 +1280,13 @@ export function SidebarConversationList({
   const [childrenLoading, setChildrenLoading] = useState<Set<number>>(
     () => new Set()
   )
+  // Parents whose child fetch failed. Kept out of `childrenByParent` (never a
+  // fake cached empty result) so the restore-time effect does not retry in a
+  // loop; the inline error row and re-expanding give the user a retry path.
+  const [childrenFailed, setChildrenFailed] = useState<Set<number>>(
+    () => new Set()
+  )
+  const childrenFailedRef = useRef(childrenFailed)
   // Tombstones for soft-deleted child ids (FIFO-bounded in the sync hook) so a
   // stale fetch snapshot or out-of-order upsert can't resurrect a deleted child —
   // the child-cache analog of the context's root deletion guard.
@@ -1285,10 +1296,37 @@ export function SidebarConversationList({
   // conversation converted while the fetch was in flight).
   const rootIdsRef = useRef<Set<number>>(new Set())
 
+  // Clear failed-load markers so expanded parents can retry. Stable callbacks:
+  // the toggle prop handed to every card must not churn on state changes.
+  const clearChildrenFailed = useCallback((id: number) => {
+    if (childrenFailedRef.current.has(id)) {
+      const nextRef = new Set(childrenFailedRef.current)
+      nextRef.delete(id)
+      childrenFailedRef.current = nextRef
+    }
+    setChildrenFailed((prev) => {
+      if (!prev.has(id)) return prev
+      const next = new Set(prev)
+      next.delete(id)
+      return next
+    })
+  }, [])
+  const clearAllChildrenFailed = useCallback(() => {
+    if (childrenFailedRef.current.size > 0) {
+      childrenFailedRef.current = new Set()
+    }
+    setChildrenFailed((prev) => (prev.size === 0 ? prev : new Set()))
+  }, [])
+
   // Keep the lazily-loaded sub-session cache live in real time: route child
   // upsert/status/deleted events into `childrenByParent` (roots stay with the
   // AppWorkspace context). child_count converges via backend parent re-emits.
-  useSubsessionSync({ setChildrenByParent, deletedChildIdsRef, rootIdsRef })
+  useSubsessionSync({
+    setChildrenByParent,
+    deletedChildIdsRef,
+    rootIdsRef,
+    onReconnected: clearAllChildrenFailed,
+  })
   const [removeConfirm, setRemoveConfirm] = useState<{
     folderId: number
     folderName: string
@@ -1839,6 +1877,7 @@ export function SidebarConversationList({
         conversationExpanded,
         childrenByParent,
         childrenLoading,
+        childrenFailed,
         containerChildren,
         rootGroupCollapsed,
         layout,
@@ -1870,6 +1909,7 @@ export function SidebarConversationList({
       conversationExpanded,
       childrenByParent,
       childrenLoading,
+      childrenFailed,
       containerChildren,
       rootGroupCollapsed,
       layout,
@@ -1920,6 +1960,8 @@ export function SidebarConversationList({
   // so syncing them here, before paint, is as fresh as a render-time write.
   useIsomorphicLayoutEffect(() => {
     childrenByParentRef.current = childrenByParent
+    childrenFailedRef.current = childrenFailed
+    conversationExpandedRef.current = conversationExpanded
     draggingRef.current = dragging
     rowsRef.current = rows
     layoutRef.current = layout
@@ -2125,6 +2167,7 @@ export function SidebarConversationList({
   // Deduped against both the cache and in-flight requests so a re-toggle or the
   // restore-time guard below can call it freely (idempotent, StrictMode-safe).
   const ensureChildrenLoaded = useCallback(async (id: number) => {
+    if (childrenFailedRef.current.has(id)) return
     if (childrenByParentRef.current.has(id)) return
     if (childrenInFlightRef.current.has(id)) return
     childrenInFlightRef.current.add(id)
@@ -2178,6 +2221,17 @@ export function SidebarConversationList({
         return next
       })
     } catch {
+      // Remember the failure so the restore-time effect stops retrying this
+      // parent in a loop; the inline error row / re-expand / reconnect clear it.
+      const nextFailedRef = new Set(childrenFailedRef.current)
+      nextFailedRef.add(id)
+      childrenFailedRef.current = nextFailedRef
+      setChildrenFailed((prev) => {
+        if (prev.has(id)) return prev
+        const next = new Set(prev)
+        next.add(id)
+        return next
+      })
       // Roll back the placeholder so a later toggle retries — unless live events
       // already populated it, in which case keep them.
       setChildrenByParent((prev) => {
@@ -2198,25 +2252,55 @@ export function SidebarConversationList({
     }
   }, [])
 
-  // Toggle a conversation's sub-session subtree. Expanding kicks off a lazy
-  // fetch; the Set identity changes so `rows` rebuilds, but the per-card
+  // Expand a conversation's sub-session subtree (used by the explicit toggle
+  // and the conservative first-live-child auto-expand). Expanding kicks off a
+  // lazy fetch; the Set identity changes so `rows` rebuilds, but the per-card
   // `expanded` boolean is computed per row at render (never the Set passed in),
   // so only the toggled card's prop flips and every other card memo holds.
-  const toggleConversation = useCallback(
+  const expandConversation = useCallback(
     (id: number) => {
+      clearChildrenFailed(id)
       setConversationExpanded((prev) => {
+        if (prev.has(id)) return prev
         const next = new Set(prev)
-        if (next.has(id)) {
-          next.delete(id)
-        } else {
-          next.add(id)
-          void ensureChildrenLoaded(id)
-        }
+        next.add(id)
         saveConversationExpanded([...next])
         return next
       })
+      void ensureChildrenLoaded(id)
     },
-    [ensureChildrenLoaded]
+    [clearChildrenFailed, ensureChildrenLoaded]
+  )
+
+  const retryChildrenLoaded = useCallback(
+    (id: number) => {
+      clearChildrenFailed(id)
+      void ensureChildrenLoaded(id)
+    },
+    [clearChildrenFailed, ensureChildrenLoaded]
+  )
+
+  // Toggle a conversation's sub-session subtree. Collapsing remembers the
+  // explicit choice so the first-live-child auto-expand never re-opens it;
+  // expanding clears any failed-load marker so a retry happens naturally.
+  const toggleConversation = useCallback(
+    (id: number) => {
+      if (conversationExpandedRef.current.has(id)) {
+        manuallyCollapsedRef.current.add(id)
+        clearChildrenFailed(id)
+        setConversationExpanded((prev) => {
+          if (!prev.has(id)) return prev
+          const next = new Set(prev)
+          next.delete(id)
+          saveConversationExpanded([...next])
+          return next
+        })
+      } else {
+        manuallyCollapsedRef.current.delete(id)
+        expandConversation(id)
+      }
+    },
+    [clearChildrenFailed, expandConversation]
   )
 
   // Restore-time lazy load, driven by the RENDERED rows (not the raw persisted
@@ -2235,13 +2319,68 @@ export function SidebarConversationList({
       if (
         c.child_count > 0 &&
         conversationExpanded.has(c.id) &&
+        !childrenFailed.has(c.id) &&
         !childrenByParentRef.current.has(c.id) &&
         !childrenInFlightRef.current.has(c.id)
       ) {
         void ensureChildrenLoaded(c.id)
       }
     }
-  }, [rows, conversationExpanded, loading, ensureChildrenLoaded])
+  }, [
+    rows,
+    conversationExpanded,
+    childrenFailed,
+    loading,
+    ensureChildrenLoaded,
+  ])
+
+  // Conservative first-live-child auto-expand: only the currently selected
+  // main conversation, and only when its `child_count` moves 0 → >0 while it is
+  // selected during this session. Never on initial hydration of historical
+  // parents, never in bulk, and never re-opening a parent the user collapsed by
+  // hand. The baseline resets on selection change and seeds on the first
+  // settled render after load.
+  const activeChildCountRef = useRef<{ id: number; count: number } | null>(null)
+  const autoExpandSeededRef = useRef(false)
+  useEffect(() => {
+    if (loading) return
+    const selectedId = selectedConversation?.id ?? null
+    const selected =
+      selectedId == null
+        ? undefined
+        : conversations.find((c) => c.id === selectedId)
+    if (!selected || selected.parent_id != null) {
+      activeChildCountRef.current = null
+      autoExpandSeededRef.current = true
+      return
+    }
+    const currentCount = selected.child_count
+    const prev = activeChildCountRef.current
+    if (!autoExpandSeededRef.current) {
+      autoExpandSeededRef.current = true
+      activeChildCountRef.current = { id: selected.id, count: currentCount }
+      return
+    }
+    if (!prev || prev.id !== selected.id) {
+      activeChildCountRef.current = { id: selected.id, count: currentCount }
+      return
+    }
+    activeChildCountRef.current = { id: selected.id, count: currentCount }
+    if (
+      prev.count === 0 &&
+      currentCount > 0 &&
+      !manuallyCollapsedRef.current.has(selected.id) &&
+      !conversationExpanded.has(selected.id)
+    ) {
+      expandConversation(selected.id)
+    }
+  }, [
+    loading,
+    selectedConversation,
+    conversations,
+    conversationExpanded,
+    expandConversation,
+  ])
 
   // ── Sticky folder header overlay ──────────────────────────────────────────
   // Resolve the folder currently scrolled through and the iOS handoff offset
@@ -3609,6 +3748,40 @@ export function SidebarConversationList({
         </div>
       )
     }
+    if (row.kind === "subsession-error") {
+      // Failed child fetch: same indent/spine as the loading placeholder, but
+      // with an explicit Retry button instead of an auto-retrying spinner.
+      return (
+        <div
+          data-subsession-error
+          className="relative py-[0.375rem] text-[0.75rem] text-muted-foreground/70"
+          style={{
+            paddingLeft: `calc(0.875rem + ${row.depth} * ${CONV_RAIL_DEPTH_STEP} + 0.875rem)`,
+          }}
+        >
+          <SubsessionAncestorRails depth={row.depth} fullHeight />
+          <span className="relative flex items-center gap-1.5">
+            <XCircle
+              className="h-3 w-3 shrink-0 text-destructive/80"
+              aria-hidden
+            />
+            <span>{t("failedSubsessions")}</span>
+            <button
+              type="button"
+              onClick={() => retryChildrenLoaded(row.parentId)}
+              className={cn(
+                "relative cursor-pointer rounded-[0.375rem] px-1 py-0.5 text-[0.75rem] font-medium",
+                "text-sidebar-foreground outline-none transition-colors duration-150",
+                "hover:bg-sidebar-accent",
+                "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              )}
+            >
+              {t("retrySubsessions")}
+            </button>
+          </span>
+        </div>
+      )
+    }
     const conv = row.conversation
     // No folder tint reaches this row: a card always renders in the app theme,
     // whichever colour its folder carries. The colour is a label for the FOLDER,
@@ -3665,6 +3838,9 @@ export function SidebarConversationList({
     const prefix = row.recent ? "recent-" : ""
     if (row.kind === "subsession-loading") {
       return `${prefix}subloading-${row.parentId}`
+    }
+    if (row.kind === "subsession-error") {
+      return `${prefix}suberror-${row.parentId}`
     }
     return `${prefix}conv-${row.conversation.agent_type}-${row.conversation.id}`
   }

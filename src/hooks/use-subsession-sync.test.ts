@@ -51,16 +51,21 @@ function child(
   }
 }
 
-function useHarness(initial: ChildrenMap) {
+function useHarness(initial: ChildrenMap, onReconnected?: () => void) {
   const [childrenByParent, setChildrenByParent] = useState(initial)
   const deletedChildIdsRef = useRef<Set<number>>(new Set())
   const rootIdsRef = useRef<Set<number>>(new Set())
-  useSubsessionSync({ setChildrenByParent, deletedChildIdsRef, rootIdsRef })
+  useSubsessionSync({
+    setChildrenByParent,
+    deletedChildIdsRef,
+    rootIdsRef,
+    onReconnected,
+  })
   return childrenByParent
 }
 
-async function setup(initial: ChildrenMap) {
-  const r = renderHook(() => useHarness(initial))
+async function setup(initial: ChildrenMap, onReconnected?: () => void) {
+  const r = renderHook(() => useHarness(initial, onReconnected))
   // subscribe is async — flush the microtask that captures the handler.
   await act(async () => {})
   return r
@@ -215,5 +220,16 @@ describe("useSubsessionSync", () => {
     expect(result.current.size).toBe(1)
     act(() => reconnectCb!())
     expect(result.current.size).toBe(0)
+  })
+
+  it("notifies reconnect listeners after clearing the cache", async () => {
+    const onReconnected = vi.fn()
+    const { result } = await setup(
+      new Map([[1, [child(100, 1)]]]),
+      onReconnected
+    )
+    act(() => reconnectCb!())
+    expect(result.current.size).toBe(0)
+    expect(onReconnected).toHaveBeenCalledTimes(1)
   })
 })

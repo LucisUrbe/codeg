@@ -2441,6 +2441,8 @@
       "automations": "オートメーション",
       "tasks": "ToDo タスク",
       "loadingSubsessions": "サブ会話を読み込み中…",
+      "failedSubsessions": "サブ会話を読み込めませんでした",
+      "retrySubsessions": "再試行",
       "forge": "リポジトリパネル",
       "canvas": "無限キャンバス",
       "harness": "ハーネスエンジニアリング",

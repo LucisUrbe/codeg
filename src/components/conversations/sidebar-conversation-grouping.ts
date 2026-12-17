@@ -1163,6 +1163,20 @@ export interface SubsessionLoadingRow {
 }
 
 /**
+ * A transient retry row at the child indent, shown when loading a
+ * conversation's delegation children failed. Unlike the loading row it does
+ * not self-retry; the user retries explicitly (or collapses and re-expands).
+ */
+export interface SubsessionErrorRow {
+  kind: "subsession-error"
+  parentId: number
+  depth: number
+  /** Set on the row under a Recent-section parent — same duplicate-key concern
+   *  as {@link SubsessionLoadingRow.recent}. */
+  recent?: true
+}
+
+/**
  * The owner's personal assistants, under the "assistants" section header:
  * one row holding all of them (the roster, drawn whole — a few dozen at
  * most), so its own groups, its dragging between them and its hover cards
@@ -1188,6 +1202,7 @@ export type SidebarRow =
   | RecentTimeGroupRow
   | RecentMoreRow
   | SubsessionLoadingRow
+  | SubsessionErrorRow
 
 const MAX_RENDER_DEPTH = 32
 
@@ -1247,6 +1262,7 @@ function pushConversationRow(
   conversationExpanded: ReadonlySet<number>,
   childrenByParent: ReadonlyMap<number, readonly DbConversationSummary[]>,
   childrenLoading: ReadonlySet<number>,
+  childrenFailed: ReadonlySet<number>,
   // Tags this row — and its whole subtree — as a Recent-section copy. See
   // {@link ConversationRow.recent}.
   recent = false
@@ -1264,21 +1280,36 @@ function pushConversationRow(
   const kids = childrenByParent.get(conversation.id)
   // Spinner while: not fetched yet (undefined), OR an in-flight placeholder
   // (empty array still loading — events may not have buffered any child yet).
+  // A failed fetch shows a retry row instead, unless live events already
+  // buffered real children (handled below).
   if (
     kids === undefined ||
-    (kids.length === 0 && childrenLoading.has(conversation.id))
+    (kids.length === 0 &&
+      (childrenLoading.has(conversation.id) ||
+        childrenFailed.has(conversation.id)))
   ) {
-    const loadingRow: SubsessionLoadingRow = {
-      kind: "subsession-loading",
-      parentId: conversation.id,
-      depth: depth + 1,
+    if (childrenFailed.has(conversation.id)) {
+      const errorRow: SubsessionErrorRow = {
+        kind: "subsession-error",
+        parentId: conversation.id,
+        depth: depth + 1,
+      }
+      if (recent) errorRow.recent = true
+      rows.push(errorRow)
+    } else {
+      const loadingRow: SubsessionLoadingRow = {
+        kind: "subsession-loading",
+        parentId: conversation.id,
+        depth: depth + 1,
+      }
+      if (recent) loadingRow.recent = true
+      rows.push(loadingRow)
     }
-    if (recent) loadingRow.recent = true
-    rows.push(loadingRow)
     return
   }
   // Loaded (possibly merged with mid-flight events). An empty array that is NOT
-  // loading means a stale child_count → the `for` renders nothing, self-healing.
+  // loading (or failed) means a stale child_count → the `for` renders nothing,
+  // self-healing.
   for (const kid of kids) {
     pushConversationRow(
       rows,
@@ -1287,6 +1318,7 @@ function pushConversationRow(
       conversationExpanded,
       childrenByParent,
       childrenLoading,
+      childrenFailed,
       recent
     )
   }
@@ -1386,6 +1418,10 @@ export function buildRows(args: {
    *  spinner; an empty array WITHOUT membership is a settled-empty subtree
    *  (renders nothing). Optional. */
   childrenLoading?: ReadonlySet<number>
+  /** Parent ids whose child fetch failed. An expanded parent with no cached
+   *  children and membership here renders an inline error/retry row instead of
+   *  the loading spinner (and the list must not auto-retry it). Optional. */
+  childrenFailed?: ReadonlySet<number>
   /** "Show worktrees" container map: `repoId → [worktreeChildId, ...]`. A repo
    *  present here renders as a CONTAINER — its header is followed (when the
    *  container is expanded via `folderExpanded[repoId]`) by a `root-group` header
@@ -1451,6 +1487,7 @@ export function buildRows(args: {
     conversationExpanded = EMPTY_EXPANDED,
     childrenByParent = EMPTY_CHILDREN,
     childrenLoading = EMPTY_EXPANDED,
+    childrenFailed = EMPTY_EXPANDED,
     containerChildren = EMPTY_CONTAINER_CHILDREN,
     rootGroupCollapsed = EMPTY_EXPANDED,
     layout,
@@ -1485,7 +1522,8 @@ export function buildRows(args: {
           0,
           conversationExpanded,
           childrenByParent,
-          childrenLoading
+          childrenLoading,
+          childrenFailed
         )
       }
     }
@@ -1518,7 +1556,8 @@ export function buildRows(args: {
         baseDepth,
         conversationExpanded,
         childrenByParent,
-        childrenLoading
+        childrenLoading,
+        childrenFailed
       )
     }
   }
@@ -1637,7 +1676,8 @@ export function buildRows(args: {
             0,
             conversationExpanded,
             childrenByParent,
-            childrenLoading
+            childrenLoading,
+            childrenFailed
           )
         }
       }
@@ -1674,6 +1714,7 @@ export function buildRows(args: {
           conversationExpanded,
           childrenByParent,
           childrenLoading,
+          childrenFailed,
           true
         )
       }
@@ -1704,6 +1745,7 @@ export function buildRows(args: {
             conversationExpanded,
             childrenByParent,
             childrenLoading,
+            childrenFailed,
             true
           )
         }

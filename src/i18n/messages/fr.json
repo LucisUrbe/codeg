@@ -2441,6 +2441,8 @@
       "automations": "Automatisations",
       "tasks": "Tâches à faire",
       "loadingSubsessions": "Chargement des sous-conversations…",
+      "failedSubsessions": "Impossible de charger les sous-conversations",
+      "retrySubsessions": "Réessayer",
       "forge": "Panneau du dépôt",
       "canvas": "Canevas infini",
       "harness": "Ingénierie du harness",

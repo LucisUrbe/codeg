@@ -2441,6 +2441,8 @@
       "automations": "Automações",
       "tasks": "Tarefas a fazer",
       "loadingSubsessions": "Carregando subconversas…",
+      "failedSubsessions": "Não foi possível carregar as subconversas",
+      "retrySubsessions": "Tentar novamente",
       "forge": "Painel do repositório",
       "canvas": "Canvas infinito",
       "harness": "Engenharia de harness",

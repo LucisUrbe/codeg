@@ -2441,6 +2441,8 @@
       "automations": "自动化",
       "tasks": "待办任务",
       "loadingSubsessions": "正在加载子会话…",
+      "failedSubsessions": "加载子会话失败",
+      "retrySubsessions": "重试",
       "forge": "仓库面板",
       "canvas": "无限画布",
       "harness": "驾驭工程",

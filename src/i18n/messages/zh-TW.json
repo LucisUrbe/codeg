@@ -2441,6 +2441,8 @@
       "automations": "自動化",
       "tasks": "待辦任務",
       "loadingSubsessions": "正在載入子會話…",
+      "failedSubsessions": "載入子會話失敗",
+      "retrySubsessions": "重試",
       "forge": "儲存庫面板",
       "canvas": "無限畫布",
       "harness": "駕馭工程",

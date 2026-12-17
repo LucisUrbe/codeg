@@ -1019,6 +1019,54 @@ describe("buildRows", () => {
       depth: 2,
     })
   })
+
+  it("emits an error row when an expanded parent's child fetch failed", () => {
+    const parent = conv(1, 10, { child_count: 2 })
+    const rows = buildRows({
+      pinned: [],
+      pinnedExpanded: true,
+      orderedFolderIds: [10],
+      byFolder: new Map([[10, [parent]]]),
+      folderExpanded: { 10: true },
+      folderTotalCounts: new Map([[10, 1]]),
+      foldersExpanded: true,
+      chatConversations: [],
+      chatsExpanded: true,
+      conversationExpanded: new Set([1]),
+      childrenByParent: new Map(),
+      childrenFailed: new Set([1]),
+    })
+    expect(rows).toContainEqual({
+      kind: "subsession-error",
+      parentId: 1,
+      depth: 2,
+    })
+    expect(rows.some((r) => r.kind === "subsession-loading")).toBe(false)
+  })
+
+  it("shows real children instead of an error row when the failure is stale", () => {
+    const parent = conv(1, 10, { child_count: 1 })
+    const child = conv(100, 10, { parent_id: 1 })
+    const rows = buildRows({
+      pinned: [],
+      pinnedExpanded: true,
+      orderedFolderIds: [10],
+      byFolder: new Map([[10, [parent]]]),
+      folderExpanded: { 10: true },
+      folderTotalCounts: new Map([[10, 1]]),
+      foldersExpanded: true,
+      chatConversations: [],
+      chatsExpanded: true,
+      conversationExpanded: new Set([1]),
+      childrenByParent: new Map([[1, [child]]]),
+      childrenFailed: new Set([1]),
+    })
+    expect(rows.some((r) => r.kind === "subsession-error")).toBe(false)
+    expect(rows.filter((r) => r.kind === "conversation")).toEqual([
+      { kind: "conversation", conversation: parent, depth: 1 },
+      { kind: "conversation", conversation: child, depth: 2 },
+    ])
+  })
 })
 
 describe("buildRows — the personal assistants", () => {
@@ -1147,6 +1195,20 @@ describe("buildRows — Recent section", () => {
     expect(loadingRows).toEqual([
       { kind: "subsession-loading", parentId: 1, depth: 2 },
       { kind: "subsession-loading", parentId: 1, depth: 1, recent: true },
+    ])
+
+    const errorRows = buildRows({
+      ...baseArgs,
+      byFolder: new Map([[10, [parent]]]),
+      recentConversations: [parent],
+      showRecent: true,
+      conversationExpanded: new Set([1]),
+      childrenByParent: new Map(),
+      childrenFailed: new Set([1]),
+    }).filter((r) => r.kind === "subsession-error")
+    expect(errorRows).toEqual([
+      { kind: "subsession-error", parentId: 1, depth: 2 },
+      { kind: "subsession-error", parentId: 1, depth: 1, recent: true },
     ])
   })
 
