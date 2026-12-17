@@ -330,3 +330,45 @@ describe("TurnStats check action (10.3)", () => {
     expect(screen.queryByLabelText(checkLabel)).toBeNull()
   })
 })
+
+describe("TurnStats breakdown capsule", () => {
+  const turnStatsLabel = enMessages.Folder.chat.messageList.turnStats
+
+  it("renders Turn stats on a separate line styled as an activity capsule", async () => {
+    renderStats(
+      <TurnStats
+        copyText="hello"
+        duration_ms={5_000}
+        usage={{
+          input_tokens: 1_000,
+          output_tokens: 250,
+          cache_creation_input_tokens: 0,
+          cache_read_input_tokens: 0,
+        }}
+      />
+    )
+
+    const copyBtn = screen.getByLabelText(
+      enMessages.Folder.chat.messageList.copyMessage
+    )
+    const statsBtn = screen.getByRole("button", {
+      name: new RegExp(turnStatsLabel),
+    })
+
+    // Sits on its own row below the icon action bar rather than inline with it.
+    expect(statsBtn.parentElement).not.toBe(copyBtn.parentElement)
+    expect(statsBtn).toHaveClass(
+      "activity-capsule",
+      "bg-activity-capsule",
+      "rounded-full",
+      "h-8"
+    )
+    expect(statsBtn).toHaveAttribute("aria-expanded", "false")
+
+    await userEvent.click(statsBtn)
+    expect(statsBtn).toHaveAttribute("aria-expanded", "true")
+    expect(
+      screen.getByText(enMessages.Folder.chat.messageList.turnStatsOverall)
+    ).toBeInTheDocument()
+  })
+})
