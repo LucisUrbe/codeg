@@ -1,6 +1,8 @@
 "use client"
 
 import {
+  FileCode2,
+  LayoutGrid,
   Monitor,
   Moon,
   MoveHorizontal,
@@ -29,6 +31,7 @@ import {
   useZoomLevel,
   useChatAnimationsSetting,
   useChatContentWidth,
+  useFileIconTheme,
 } from "@/hooks/use-appearance"
 import {
   CHAT_CONTENT_DEFAULT,
@@ -45,6 +48,7 @@ import {
 } from "@/lib/extensions/declarative-contributions"
 import { cn } from "@/lib/utils"
 import { isTauriRuntime } from "@/lib/transport/detect"
+import { isValidFileIconTheme } from "@/lib/file-icons/file-icon-theme"
 import { useExtensionsStore } from "@/stores/extensions-store"
 import {
   DEFAULT_ZOOM_LEVEL,
@@ -265,6 +269,7 @@ export function AppearanceSettings() {
   const mobileUi = useMobileUi()
   const { chatAnimations, setChatAnimations } = useChatAnimationsSetting()
   const { chatContentWidth, setChatContentWidth } = useChatContentWidth()
+  const { fileIconTheme, setFileIconTheme } = useFileIconTheme()
   const [screenWidth] = useState(readScreenWidth)
   // 宽度以 100% 缩放下的 px 计（随缩放一起放大），所以同一块屏幕在高缩放下能放下
   // 的宽度更小。
@@ -399,6 +404,44 @@ export function AppearanceSettings() {
                   : t(`themeColor.options.${themeColor}`),
             })}
           </p>
+        </section>
+
+        {/* ===== File icon theme ===== */}
+        <section className="rounded-xl border bg-card p-4 space-y-4">
+          <div className="flex items-center gap-2">
+            <FileCode2 className="h-4 w-4 text-muted-foreground" />
+            <h2 className="text-sm font-semibold">
+              {t("fileIconTheme.sectionTitle")}
+            </h2>
+          </div>
+
+          <p className="text-xs text-muted-foreground leading-5">
+            {t("fileIconTheme.sectionDescription")}
+          </p>
+
+          <div className="space-y-2">
+            <label className="text-xs font-medium text-muted-foreground">
+              {t("fileIconTheme.label")}
+            </label>
+            <Select
+              value={fileIconTheme}
+              onValueChange={(value) => {
+                if (isValidFileIconTheme(value)) setFileIconTheme(value)
+              }}
+            >
+              <SelectTrigger className="w-56">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="start">
+                <SelectItem value="charmed">
+                  {t("fileIconTheme.options.charmed")}
+                </SelectItem>
+                <SelectItem value="minimal">
+                  {t("fileIconTheme.options.minimal")}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </section>
 
         {/* ===== Custom style (token overrides + free-form CSS) ===== */}

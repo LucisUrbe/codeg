@@ -35,6 +35,7 @@ import { WorkspaceDegradedBanner } from "@/components/layout/workspace-degraded-
 import { WorkspaceUploadDialog } from "@/components/layout/workspace-upload-dialog"
 import { OpenInSubContent } from "@/components/layout/open-in-menu"
 import { RowMoreButton } from "@/components/layout/row-more-button"
+import { FileTypeIcon } from "@/components/files/file-type-icon"
 import {
   createFileTreeEntry,
   deleteFileTreeEntry,
@@ -745,6 +746,7 @@ function RenderNode({
             path={node.path}
             name={node.name}
             depth={depth}
+            icon={<FileTypeIcon filename={node.name} />}
             className={cn(
               isGitignoreIgnored
                 ? GITIGNORE_MUTED_CLASS

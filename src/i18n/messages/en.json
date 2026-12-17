@@ -192,6 +192,15 @@
       "sectionDescription": "Entrance, expand/collapse, tool-call and working-status animations in the conversation area, plus smooth scrolling. Turn off for instant, motion-free updates. Spinners keep rotating.",
       "enable": "Enable chat animations"
     },
+    "fileIconTheme": {
+      "sectionTitle": "File icon theme",
+      "sectionDescription": "Choose how file icons appear in file trees, file tabs, and diff lists.",
+      "label": "Icon theme",
+      "options": {
+        "charmed": "Charmed Icons",
+        "minimal": "Minimal"
+      }
+    },
     "chatWidth": {
       "sectionTitle": "Chat width",
       "sectionDescription": "Maximum width of the conversation column and the composer. You can also drag the edges of the chat column to adjust it.",

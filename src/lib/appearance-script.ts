@@ -49,6 +49,10 @@ export const STORAGE_KEY_CHAT_CONTENT_WIDTH = "codeg-chat-content-width"
 // 需预水合，避免工作区首屏先按紧凑间距排版再跳变。
 export const STORAGE_KEY_ISLAND_GAP = "codeg-island-gap"
 
+// 文件图标主题：文件树、文件标签页与差异列表中的图标样式。
+// 缺省为 charmed（随包内置的 Charmed Icons）。
+export const STORAGE_KEY_FILE_ICON_THEME = "codeg-file-icon-theme"
+
 // 字体偏好（界面 / 编辑器 / 终端）。
 // 只有界面字体需要 *_STACK（已解析的 CSS font-family 栈），供 inline 脚本零依赖地
 // 预水合写入 --font-sans；编辑器/终端字体只走各自的 Monaco/xterm 选项，水合后才挂载，

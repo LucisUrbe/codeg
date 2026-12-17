@@ -192,6 +192,15 @@
       "sectionDescription": "Animações de recolher/expandir, chamadas de ferramentas e estado de trabalho na área de conversa, além da rolagem suave. Desative para atualizações instantâneas. Os indicadores de carregamento continuam girando.",
       "enable": "Ativar as animações do chat"
     },
+    "fileIconTheme": {
+      "sectionTitle": "Tema de ícones de arquivo",
+      "sectionDescription": "Escolha como os ícones de arquivo aparecem em árvores de arquivos, abas e listas de diferenças.",
+      "label": "Tema de ícones",
+      "options": {
+        "charmed": "Ícones Charmed",
+        "minimal": "Minimalista"
+      }
+    },
     "chatWidth": {
       "sectionTitle": "Largura do chat",
       "sectionDescription": "Largura máxima da coluna de conversa e da caixa de entrada. Você também pode arrastar as bordas do chat para ajustá-la.",

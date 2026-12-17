@@ -192,6 +192,15 @@
       "sectionDescription": "会话区域内的折叠/展开、工具调用、工作状态等动画，以及平滑滚动。关闭后界面立即更新、不再有过渡动画；加载转圈图标仍会旋转。",
       "enable": "启用聊天区域动画"
     },
+    "fileIconTheme": {
+      "sectionTitle": "文件图标主题",
+      "sectionDescription": "选择文件树、文件标签页和差异列表中文件图标的显示样式。",
+      "label": "图标主题",
+      "options": {
+        "charmed": "Charmed 图标",
+        "minimal": "极简"
+      }
+    },
     "chatWidth": {
       "sectionTitle": "聊天区域宽度",
       "sectionDescription": "会话列与输入框的最大宽度。也可以直接拖动聊天区域左右两侧的边缘来调整。",

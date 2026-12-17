@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import dynamic from "next/dynamic"
-import { ChevronDown, ChevronRight, FileCode2, FileIcon } from "lucide-react"
+import { ChevronDown, ChevronRight, FileCode2 } from "lucide-react"
 import type {
   editor as MonacoEditorNs,
   IDisposable,
@@ -33,6 +33,7 @@ import {
   isOfficeFileTab,
 } from "@/components/files/kept-office-previews"
 import { PdfPreview } from "@/components/files/pdf-preview"
+import { FileTypeIcon } from "@/components/files/file-type-icon"
 import {
   ExtensionFileViewer,
   fileViewerKey,
@@ -725,7 +726,7 @@ function DiffFileList({
                   }}
                   title={file.path}
                 >
-                  <FileIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <FileTypeIcon filename={file.path} className="h-3.5 w-3.5" />
                   <span className="text-xs truncate flex-1 min-w-0 font-mono">
                     {file.path}
                   </span>
