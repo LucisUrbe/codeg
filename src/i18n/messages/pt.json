@@ -2707,9 +2707,7 @@
         "turnSummary": "Turno atual / último",
         "turnElapsed": "Tempo decorrido",
         "turnSpeed": "Velocidade",
-        "turnCost": "Custo estimado",
-        "liveSpeedAria": "Velocidade de saída estimada",
-        "liveSpeedTooltip": "Velocidade de saída estimada (texto + raciocínio)"
+        "turnCost": "Custo estimado"
       },
       "quickActions": {
         "title": "Ações rápidas",

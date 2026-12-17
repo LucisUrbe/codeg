@@ -2707,9 +2707,7 @@
         "turnSummary": "目前 / 上一輪",
         "turnElapsed": "已用時間",
         "turnSpeed": "速度",
-        "turnCost": "預估費用",
-        "liveSpeedAria": "估算輸出速度",
-        "liveSpeedTooltip": "估算輸出速度（正文 + 思考）"
+        "turnCost": "預估費用"
       },
       "quickActions": {
         "title": "快捷操作",

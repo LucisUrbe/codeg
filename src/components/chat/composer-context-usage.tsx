@@ -7,7 +7,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react"
-import { Coins, Plane } from "lucide-react"
+import { Coins } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useShallow } from "zustand/react/shallow"
 import {
@@ -18,7 +18,7 @@ import {
 import { useTabStore } from "@/contexts/tab-context"
 import {
   useConversationRuntimeStore,
-  type ConversationRuntimeSession,
+  type BackgroundOverlayEntry,
 } from "@/stores/conversation-runtime-store"
 import { ComposerUsageLimits } from "@/components/usage-limits/composer-usage-limits"
 import { useTokenOutputSpeed } from "@/hooks/use-token-output-speed"
@@ -113,52 +113,31 @@ function aggregateAssistantRun(
   return { id: turns[start].id, usage, model, durationMs, completedAt }
 }
 
-function lastAssistantTurnSnapshot(
-  session: ConversationRuntimeSession | undefined
-): LastTurnSnapshot {
-  if (!session) return EMPTY_LAST_TURN
-  const local = aggregateAssistantRun(session.localTurns ?? [])
+const EMPTY_TURNS: readonly MessageTurn[] = []
+const EMPTY_BACKGROUND_TURNS: readonly BackgroundOverlayEntry[] = []
+
+interface TurnSources {
+  localTurns: readonly MessageTurn[]
+  backgroundTurns: readonly BackgroundOverlayEntry[]
+  detailTurns: readonly MessageTurn[]
+}
+
+const EMPTY_TURN_SOURCES: TurnSources = {
+  localTurns: EMPTY_TURNS,
+  backgroundTurns: EMPTY_BACKGROUND_TURNS,
+  detailTurns: EMPTY_TURNS,
+}
+
+function lastAssistantTurnSnapshot(sources: TurnSources): LastTurnSnapshot {
+  const local = aggregateAssistantRun(sources.localTurns)
   if (local.id != null) return local
-  const backgroundTurns = session.backgroundTurns ?? []
-  if (backgroundTurns.length > 0) {
+  if (sources.backgroundTurns.length > 0) {
     const background = aggregateAssistantRun(
-      backgroundTurns.map((entry) => entry.turn)
+      sources.backgroundTurns.map((entry) => entry.turn)
     )
     if (background.id != null) return background
   }
-  return aggregateAssistantRun(session.detail?.turns ?? [])
-}
-
-/**
- * Inline live speed badge shown beside the context ring while a turn streams.
- * It mounts only when the connection's streaming live-message id changes, and
- * samples the store through `useTokenOutputSpeed`'s getter on its 500ms
- * cadence — so wire events never re-render the composer footer.
- */
-function LiveOutputSpeedBadge({
-  tabId,
-  store,
-}: {
-  tabId: string
-  store: ConnectionStoreApi
-}) {
-  const t = useTranslations("Folder.statusBar.tokens")
-  const readMessage = useCallback((): LiveMessage | null => {
-    const conn = store.getConnection(tabId)
-    if (conn?.status !== "prompting") return null
-    return conn.liveMessage ?? null
-  }, [store, tabId])
-  const tps = useTokenOutputSpeed(null, false, readMessage)
-  if (tps == null) return null
-  return (
-    <span
-      className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-1.5 py-0.5 text-[0.625rem] leading-none tabular-nums text-muted-foreground"
-      title={t("liveSpeedTooltip")}
-    >
-      <Plane aria-label={t("liveSpeedAria")} className="h-2.5 w-2.5 shrink-0" />
-      {formatTokenRate(tps)}
-    </span>
-  )
+  return aggregateAssistantRun(sources.detailTurns)
 }
 
 function TurnSummaryCard({
@@ -241,13 +220,21 @@ function LastTurnSummary({
   telemetryConversationId: number | null
 }) {
   const t = useTranslations("Folder.statusBar.tokens")
-  const lastTurn = useConversationRuntimeStore(
-    useShallow((state) => {
-      if (runtimeConversationId == null) return EMPTY_LAST_TURN
-      return lastAssistantTurnSnapshot(
-        state.byConversationId.get(runtimeConversationId)
-      )
+  const turnSources = useConversationRuntimeStore(
+    useShallow((state): TurnSources => {
+      if (runtimeConversationId == null) return EMPTY_TURN_SOURCES
+      const session = state.byConversationId.get(runtimeConversationId)
+      if (!session) return EMPTY_TURN_SOURCES
+      return {
+        localTurns: session.localTurns ?? EMPTY_TURNS,
+        backgroundTurns: session.backgroundTurns ?? EMPTY_BACKGROUND_TURNS,
+        detailTurns: session.detail?.turns ?? EMPTY_TURNS,
+      }
     })
+  )
+  const lastTurn = useMemo(
+    () => lastAssistantTurnSnapshot(turnSources),
+    [turnSources]
   )
   const completedAtMs = useMemo(() => {
     if (!lastTurn.completedAt) return null
@@ -325,16 +312,32 @@ function LastTurnSummary({
 function ComposerTurnSummary({
   tabId,
   store,
-  liveStreamingId,
   runtimeConversationId,
   telemetryConversationId,
 }: {
   tabId: string | null
   store: ConnectionStoreApi
-  liveStreamingId: string | null
   runtimeConversationId: number | null
   telemetryConversationId: number | null
 }) {
+  const subscribeConn = useCallback(
+    (cb: () => void) => {
+      if (!tabId) return () => {}
+      return store.subscribeKey(tabId, cb)
+    },
+    [store, tabId]
+  )
+  const getLiveStreamingId = useCallback(() => {
+    if (!tabId) return null
+    const conn = store.getConnection(tabId)
+    if (conn?.status !== "prompting") return null
+    return conn.liveMessage?.id ?? null
+  }, [store, tabId])
+  const liveStreamingId = useSyncExternalStore(
+    subscribeConn,
+    getLiveStreamingId,
+    getLiveStreamingId
+  )
   if (liveStreamingId && tabId) {
     return (
       <LiveTurnSummary
@@ -430,20 +433,6 @@ export function ComposerContextUsage({
     getUsageReportId,
     getUsageReportId
   )
-  // The streaming live message's ID only: content changes stay inside the
-  // connection store and never re-render this footer. A new/ended turn flips
-  // the string, mounting/unmounting the speed badge and summary.
-  const getLiveStreamingId = useCallback(() => {
-    if (!tabId) return null
-    const conn = store.getConnection(tabId)
-    if (conn?.status !== "prompting") return null
-    return conn.liveMessage?.id ?? null
-  }, [store, tabId])
-  const liveStreamingId = useSyncExternalStore(
-    subscribeConn,
-    getLiveStreamingId,
-    getLiveStreamingId
-  )
 
   const rawLiveUsed = liveUsage?.used ?? null
   const rawLiveSize = liveUsage?.size ?? null
@@ -535,8 +524,7 @@ export function ComposerContextUsage({
       )
     : null
 
-  const hasLiveStreaming = liveStreamingId != null && tabId != null
-  if (!hasContext && !hasTokenSection && !hasLiveStreaming) return null
+  if (!hasContext && !hasTokenSection) return null
 
   // Native hover hint mirroring the popover's headline (the popover stays for
   // the full breakdown on click).
@@ -544,9 +532,7 @@ export function ComposerContextUsage({
     ? contextUsed != null && contextMax != null
       ? `${t("contextWindow")}: ${formatContextWindowPercent(contextPercent)} (${formatTokenCount(contextUsed)} / ${formatTokenCount(contextMax)})`
       : `${t("contextWindow")}: ${formatContextWindowPercent(contextPercent)}`
-    : hasTokenSection
-      ? `${t("tokenUsage")}: ${formatTokenCount(total ?? 0)}`
-      : t("liveSpeedTooltip")
+    : `${t("tokenUsage")}: ${formatTokenCount(total ?? 0)}`
 
   return (
     <Popover>
@@ -590,19 +576,12 @@ export function ComposerContextUsage({
               </svg>
               <span>{formatContextWindowPercent(contextPercent)}</span>
             </>
-          ) : hasTokenSection ? (
+          ) : (
             <>
               <Coins className="size-3.5" />
               <span>{formatTokenCount(total ?? 0)}</span>
             </>
-          ) : null}
-          {liveStreamingId && tabId ? (
-            <LiveOutputSpeedBadge
-              key={`${tabId}:${liveStreamingId}`}
-              tabId={tabId}
-              store={store}
-            />
-          ) : null}
+          )}
         </button>
       </PopoverTrigger>
       <PopoverContent side="top" align="end" className="w-56 gap-2 p-3 text-xs">
@@ -682,7 +661,6 @@ export function ComposerContextUsage({
         <ComposerTurnSummary
           tabId={tabId}
           store={store}
-          liveStreamingId={liveStreamingId}
           runtimeConversationId={runtimeConversationId}
           telemetryConversationId={telemetryConversationId}
         />

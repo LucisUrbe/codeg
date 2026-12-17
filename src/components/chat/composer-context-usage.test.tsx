@@ -5,7 +5,7 @@ import { NextIntlClientProvider } from "next-intl"
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest"
 
 import enMessages from "@/i18n/messages/en.json"
-import type { SessionStats, TurnUsage } from "@/lib/types"
+import type { MessageTurn, SessionStats, TurnUsage } from "@/lib/types"
 
 // The connection store only supplies the LIVE context window. Most tests here
 // are about the token breakdown, which comes from the runtime store, so the
@@ -46,16 +46,22 @@ vi.mock("@/components/usage-limits/composer-usage-limits", () => ({
     return null
   },
 }))
-vi.mock("@/stores/conversation-runtime-store", () => ({
-  useConversationRuntimeStore: vi.fn(),
-}))
+vi.mock("@/stores/conversation-runtime-store", async () => {
+  const { create } = await import("zustand")
+  const store = create<{ byConversationId: Map<number, unknown> }>(() => ({
+    byConversationId: new Map(),
+  }))
+  return { useConversationRuntimeStore: store }
+})
 
 import { ComposerContextUsage } from "./composer-context-usage"
 import { useTabStore } from "@/contexts/tab-context"
 import { useConversationRuntimeStore } from "@/stores/conversation-runtime-store"
 
 const mockTabs = useTabStore as unknown as Mock
-const mockRuntime = useConversationRuntimeStore as unknown as Mock
+const runtimeStore = useConversationRuntimeStore as unknown as {
+  setState: (state: RuntimeSlice) => void
+}
 
 const copy = enMessages.Folder.statusBar.tokens
 
@@ -67,8 +73,15 @@ type TabSlice = {
     runtimeConversationId?: number
   }>
 }
+type RuntimeSessionSlice = {
+  dbConversationId?: number | null
+  sessionStats: SessionStats | null
+  localTurns?: MessageTurn[]
+  backgroundTurns?: Array<{ turn: MessageTurn; watermark: number }>
+  detail?: { turns: MessageTurn[] } | null
+}
 type RuntimeSlice = {
-  byConversationId: Map<number, { sessionStats: SessionStats | null }>
+  byConversationId: Map<number, RuntimeSessionSlice>
 }
 
 function usage(over: Partial<TurnUsage> = {}): TurnUsage {
@@ -102,9 +115,7 @@ function renderUsage(total: TurnUsage | null) {
     ]),
   }
   mockTabs.mockImplementation((sel: (s: TabSlice) => unknown) => sel(tabs))
-  mockRuntime.mockImplementation((sel: (s: RuntimeSlice) => unknown) =>
-    sel(runtime)
-  )
+  runtimeStore.setState(runtime)
   return render(
     <NextIntlClientProvider locale="en" messages={enMessages}>
       <ComposerContextUsage tabId="tab-1" />
@@ -182,9 +193,7 @@ function renderStats(stats: SessionStats | null) {
     byConversationId: new Map([[7, { sessionStats: stats }]]),
   }
   mockTabs.mockImplementation((sel: (s: TabSlice) => unknown) => sel(tabs))
-  mockRuntime.mockImplementation((sel: (s: RuntimeSlice) => unknown) =>
-    sel(runtime)
-  )
+  runtimeStore.setState(runtime)
   return render(
     <NextIntlClientProvider locale="en" messages={enMessages}>
       <ComposerContextUsage tabId="tab-1" />
@@ -288,10 +297,7 @@ describe("ComposerContextUsage live context window", () => {
     mockTabs.mockImplementation((sel: (s: { tabs: unknown[] }) => unknown) =>
       sel({ tabs: [{ id: "tab-1", kind: "conversation", conversationId: 7 }] })
     )
-    mockRuntime.mockImplementation(
-      (sel: (s: { byConversationId: Map<number, unknown> }) => unknown) =>
-        sel({ byConversationId: new Map() })
-    )
+    runtimeStore.setState({ byConversationId: new Map() })
     let draws = 0
     render(
       <NextIntlClientProvider locale="en" messages={enMessages}>
@@ -326,10 +332,7 @@ describe("ComposerContextUsage account limits", () => {
     mockTabs.mockImplementation((sel: (s: { tabs: unknown[] }) => unknown) =>
       sel({ tabs: [{ id: "tab-1", kind: "conversation", conversationId: 7 }] })
     )
-    mockRuntime.mockImplementation(
-      (sel: (s: { byConversationId: Map<number, unknown> }) => unknown) =>
-        sel({ byConversationId: new Map() })
-    )
+    runtimeStore.setState({ byConversationId: new Map() })
   })
 
   function renderWithAgent() {
@@ -365,5 +368,177 @@ describe("ComposerContextUsage account limits", () => {
       agentType: "claude_code",
       reportId: null,
     })
+  })
+})
+
+describe("ComposerContextUsage last turn summary", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    live.state.conn = undefined
+    live.state.listeners.clear()
+    mockTabs.mockImplementation((sel: (s: TabSlice) => unknown) =>
+      sel({
+        tabs: [{ id: "tab-1", kind: "conversation", conversationId: 7 }],
+      })
+    )
+  })
+
+  it("opens without looping when the last assistant turn carries token usage", async () => {
+    runtimeStore.setState({
+      byConversationId: new Map([
+        [
+          7,
+          {
+            dbConversationId: 7,
+            sessionStats: {
+              total_usage: usage({
+                input_tokens: 4_000,
+                output_tokens: 600,
+              }),
+              total_tokens: 4_600,
+              total_duration_ms: 6_000,
+              context_window_used_tokens: 82_400,
+              context_window_max_tokens: 200_000,
+              context_window_usage_percent: 41.2,
+            } as SessionStats,
+            localTurns: [
+              {
+                id: "u-1",
+                role: "user",
+                blocks: [],
+                timestamp: "2026-12-17T00:00:00.000Z",
+              },
+              {
+                id: "a-1",
+                role: "assistant",
+                blocks: [],
+                timestamp: "2026-12-17T00:00:01.000Z",
+                duration_ms: 4_000,
+                usage: usage({ input_tokens: 2_000, output_tokens: 400 }),
+              },
+              {
+                id: "a-2",
+                role: "assistant",
+                blocks: [],
+                timestamp: "2026-12-17T00:00:05.000Z",
+                completed_at: "2026-12-17T00:00:07.000Z",
+                duration_ms: 2_000,
+                usage: usage({ input_tokens: 2_000, output_tokens: 200 }),
+              },
+            ],
+          },
+        ],
+      ]),
+    })
+
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <ComposerContextUsage tabId="tab-1" />
+      </NextIntlClientProvider>
+    )
+
+    expect(screen.getByText("41.2%")).toBeInTheDocument()
+    await openPopover()
+
+    expect(screen.getByText(copy.turnSummary)).toBeInTheDocument()
+    expect(valueFor(copy.turnElapsed)).toBe("6.0s")
+    expect(valueFor(copy.turnSpeed)).toBe("~100 tok/s")
+  })
+
+  it("opens persisted detail turns with model and usage without crashing", async () => {
+    runtimeStore.setState({
+      byConversationId: new Map([
+        [
+          7,
+          {
+            dbConversationId: 7,
+            sessionStats: {
+              total_usage: usage({
+                input_tokens: 1_500,
+                output_tokens: 300,
+              }),
+              total_tokens: 1_800,
+              total_duration_ms: 3_000,
+              context_window_used_tokens: 20_000,
+              context_window_max_tokens: 200_000,
+              context_window_usage_percent: 10,
+            } as SessionStats,
+            localTurns: [],
+            backgroundTurns: [],
+            detail: {
+              turns: [
+                {
+                  id: "p-1",
+                  role: "assistant",
+                  blocks: [],
+                  timestamp: "2026-12-17T00:00:01.000Z",
+                  duration_ms: 3_000,
+                  model: "claude-sonnet-4-5",
+                  usage: usage({ input_tokens: 1_500, output_tokens: 300 }),
+                },
+              ],
+            },
+          },
+        ],
+      ]),
+    })
+
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <ComposerContextUsage tabId="tab-1" />
+      </NextIntlClientProvider>
+    )
+
+    await openPopover()
+    expect(screen.getByText(copy.turnSummary)).toBeInTheDocument()
+    expect(valueFor(copy.turnElapsed)).toBe("3.0s")
+    expect(valueFor(copy.turnSpeed)).toBe("~100 tok/s")
+  })
+
+  it("does not render an inline tok/s badge beside the context ring while streaming", () => {
+    vi.useFakeTimers()
+    try {
+      live.state.conn = {
+        status: "prompting",
+        usage: { used: 16_000, size: 200_000 },
+        liveMessage: {
+          id: "m-live",
+          role: "assistant",
+          startedAt: Date.now(),
+          content: [{ type: "text", text: "streaming text" }],
+        },
+      }
+      runtimeStore.setState({ byConversationId: new Map() })
+
+      render(
+        <NextIntlClientProvider locale="en" messages={enMessages}>
+          <ComposerContextUsage tabId="tab-1" />
+        </NextIntlClientProvider>
+      )
+
+      act(() => {
+        live.state.conn = {
+          ...(live.state.conn as Record<string, unknown>),
+          liveMessage: {
+            id: "m-live",
+            role: "assistant",
+            startedAt: Date.now() - 1_000,
+            content: [
+              {
+                type: "text",
+                text: "streaming text ".repeat(40),
+              },
+            ],
+          },
+        }
+        vi.advanceTimersByTime(1_500)
+      })
+
+      const button = screen.getByRole("button")
+      expect(button.textContent).toBe("8.0%")
+      expect(button.textContent).not.toContain("tok/s")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

@@ -2707,9 +2707,7 @@
         "turnSummary": "الدور الحالي / الأخير",
         "turnElapsed": "الوقت المنقضي",
         "turnSpeed": "السرعة",
-        "turnCost": "التكلفة المقدّرة",
-        "liveSpeedAria": "سرعة الإخراج المقدّرة",
-        "liveSpeedTooltip": "سرعة الإخراج المقدّرة (النص + التفكير)"
+        "turnCost": "التكلفة المقدّرة"
       },
       "quickActions": {
         "title": "إجراءات سريعة",

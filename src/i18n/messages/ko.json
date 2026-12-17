@@ -2707,9 +2707,7 @@
         "turnSummary": "현재 / 마지막 턴",
         "turnElapsed": "경과 시간",
         "turnSpeed": "속도",
-        "turnCost": "예상 비용",
-        "liveSpeedAria": "예상 출력 속도",
-        "liveSpeedTooltip": "예상 출력 속도(본문 + 사고)"
+        "turnCost": "예상 비용"
       },
       "quickActions": {
         "title": "빠른 작업",

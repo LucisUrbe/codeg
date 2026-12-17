@@ -2707,9 +2707,7 @@
         "turnSummary": "Current / Last Turn",
         "turnElapsed": "Elapsed",
         "turnSpeed": "Speed",
-        "turnCost": "Est. cost",
-        "liveSpeedAria": "Estimated output speed",
-        "liveSpeedTooltip": "Estimated output speed (text + thinking)"
+        "turnCost": "Est. cost"
       },
       "quickActions": {
         "title": "Quick actions",
