@@ -2704,7 +2704,13 @@
         "cacheRead": "快取讀取",
         "cacheWrite": "快取寫入",
         "total": "總計",
-        "cacheHit": "快取命中率"
+        "cacheHit": "快取命中率",
+        "turnSummary": "目前 / 上一輪",
+        "turnElapsed": "已用時間",
+        "turnSpeed": "速度",
+        "turnCost": "預估費用",
+        "liveSpeedAria": "估算輸出速度",
+        "liveSpeedTooltip": "估算輸出速度（正文 + 思考）"
       },
       "quickActions": {
         "title": "快捷操作",
@@ -4094,14 +4100,25 @@
         "jumpToPreviousUserMessage": "跳轉到上一條使用者訊息",
         "showMore": "展開",
         "showLess": "收合",
-        "resizeWidth": "拖曳調整聊天區域寬度 · 雙擊恢復預設"
+        "resizeWidth": "拖曳調整聊天區域寬度 · 雙擊恢復預設",
+        "turnStats": "輪次統計",
+        "turnStatsOverall": "整個請求",
+        "turnStatsElapsed": "已用時間",
+        "turnStatsModelTime": "模型耗時",
+        "turnStatsToolTime": "工具耗時",
+        "turnStatsAvgFirstToken": "平均首次輸出",
+        "turnStatsSteps": "步驟",
+        "turnStatsTokens": "Token",
+        "turnStatsCacheHitRate": "快取命中率",
+        "turnStatsCost": "費用"
       },
       "liveTurnStats": {
         "elapsedHours": "{value} 小時",
         "elapsedMinutes": "{value} 分鐘",
         "elapsedSeconds": "{value} 秒",
         "outputSpeedAria": "估算輸出速度",
-        "outputSpeedTooltip": "估算輸出速度（正文 + 思考）"
+        "outputSpeedTooltip": "估算輸出速度（正文 + 思考）",
+        "steps": "{count} 步"
       },
       "jsonTree": {
         "viewRaw": "檢視原始 JSON",

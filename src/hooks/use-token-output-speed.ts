@@ -33,8 +33,9 @@ const MAX_TPS = 999.9
  * delegation speed becomes something users ask about.
  */
 export function useTokenOutputSpeed(
-  message: LiveMessage,
-  paused = false
+  message: LiveMessage | null,
+  paused = false,
+  readMessage?: () => LiveMessage | null
 ): number | null {
   const [tps, setTps] = useState<number | null>(null)
 
@@ -42,9 +43,15 @@ export function useTokenOutputSpeed(
   // render, so it reads the message through a ref. Written in an effect (never
   // during render); being one commit behind costs at most a frame, which the
   // cumulative counts absorb on the next sample anyway.
-  const messageRef = useRef(message)
+  //
+  // `readMessage` lets a caller that does not re-render per wire event sample
+  // the store's latest live message directly on each timer tick instead of
+  // waiting for a render to refresh `messageRef`.
+  const messageRef = useRef<LiveMessage | null>(message)
+  const readMessageRef = useRef(readMessage)
   useEffect(() => {
     messageRef.current = message
+    readMessageRef.current = readMessage
   })
 
   useEffect(() => {
@@ -61,7 +68,18 @@ export function useTokenOutputSpeed(
 
     /** Cumulative estimated tokens. Only appended text is scanned. */
     const measure = (): number => {
-      const live = messageRef.current
+      const live = readMessageRef.current
+        ? readMessageRef.current()
+        : messageRef.current
+      if (!live) {
+        if (messageId !== null) {
+          messageId = null
+          counts.reset()
+          tracker.reset()
+          emptyAt = null
+        }
+        return 0
+      }
       // A snapshot hydration swaps the message out wholesale instead of
       // appending to it, so the accumulator's cached per-block prefixes can
       // describe entirely different text — re-seat on an identity change.

@@ -34,6 +34,11 @@ import {
   toolStatusTerminal,
   toolStatusUnsettled,
 } from "@/lib/tool-call-lifecycle"
+import { estimateTokens } from "@/lib/token-speed"
+import {
+  recordTurnTelemetry,
+  TurnTelemetryTracker,
+} from "@/lib/turn-telemetry-store"
 import {
   acpConnect,
   acpCursorTrustWorkspace,
@@ -1852,6 +1857,32 @@ function ensureLiveMessage(prev: LiveMessage | null): LiveMessage {
     content: [],
     startedAt: Date.now(),
   }
+}
+
+/** Whether a live message already carries visible output/tool content. */
+function hasRenderableLiveContent(message: LiveMessage): boolean {
+  return message.content.some(
+    (block) =>
+      ((block.type === "text" || block.type === "thinking") &&
+        block.text.length > 0) ||
+      block.type === "tool_call"
+  )
+}
+
+/** Rough root-output token estimate from the completed live message. */
+function estimateLiveOutputTokens(message: LiveMessage | null): number | null {
+  if (!message) return null
+  let total = 0
+  for (const block of message.content) {
+    if (
+      (block.type === "text" || block.type === "thinking") &&
+      block.parentToolUseId == null &&
+      block.text.length > 0
+    ) {
+      total += estimateTokens(block.text)
+    }
+  }
+  return total > 0 ? total : null
 }
 
 /**
@@ -4310,6 +4341,9 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
     attention: EMPTY_ATTENTION_INDEX,
     attentionListeners: new Set(),
   })
+  // contextKey → the running turn's telemetry accumulator. Side-channel only:
+  // never triggers a render, flushed to localStorage when the turn settles.
+  const turnTelemetryRef = useRef(new Map<string, TurnTelemetryTracker>())
 
   // connectionId → the contextKeys whose events are routed from the legacy
   // global `acp://event` listener. Attach-protocol connections (web mode)
@@ -4917,6 +4951,186 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
     streamingQueuesRef.current.clear()
   }, [])
 
+  /**
+   * The tracker for a connection's current live turn, or null when there is
+   * nothing safe to track (not prompting, or a turn attached mid-stream with
+   * content we never observed from its start).
+   */
+  const ensureTurnTracker = useCallback(
+    (
+      contextKey: string,
+      conn: ConnectionState | undefined
+    ): TurnTelemetryTracker | null => {
+      if (!conn || conn.status !== "prompting" || !conn.liveMessage) {
+        return null
+      }
+      const live = conn.liveMessage
+      const trackers = turnTelemetryRef.current
+      const existing = trackers.get(contextKey)
+      const conversationId =
+        lastConnectParamsRef.current.get(contextKey)?.conversationId ?? null
+      if (existing && existing.turnId === live.id) {
+        existing.setConversationId(conversationId)
+        return existing
+      }
+      if (existing) trackers.delete(contextKey)
+      // A snapshot / late attach with content already present is an
+      // incomplete turn: don't fabricate TTFT or tool spans we never saw.
+      if (hasRenderableLiveContent(live)) return null
+      const tracker = new TurnTelemetryTracker(
+        live.id,
+        live.startedAt,
+        conversationId
+      )
+      trackers.set(contextKey, tracker)
+      return tracker
+    },
+    []
+  )
+
+  /**
+   * Event-arrival timing for telemetry: called from `handleMappedEvent` before
+   * deltas/tool updates enter their batches, so 16–192ms coalescing delays do
+   * not distort TTFT or tool durations. Skips echoes/replayed history.
+   */
+  const noteTurnTelemetryEvent = useCallback(
+    (contextKey: string, e: EventEnvelope) => {
+      if (envelopeEffectsMutedRef.current > 0) return
+      if (
+        e.type !== "content_delta" &&
+        e.type !== "thinking" &&
+        e.type !== "tool_call" &&
+        e.type !== "tool_call_update"
+      ) {
+        return
+      }
+      const tracker = ensureTurnTracker(
+        contextKey,
+        storeRef.current.connections.get(contextKey)
+      )
+      if (!tracker) return
+      const at = Date.now()
+      if (e.type === "content_delta") {
+        if (e.text.length > 0 && (e.parent_tool_use_id ?? null) == null) {
+          tracker.noteOutput(at)
+        }
+        return
+      }
+      if (e.type === "thinking") {
+        if (e.text.length > 0 && (e.parent_tool_use_id ?? null) == null) {
+          tracker.noteOutput(at)
+        }
+        return
+      }
+      tracker.noteToolCall(e.tool_call_id, e.status, at)
+    },
+    [ensureTurnTracker]
+  )
+
+  /**
+   * Low-overhead turn telemetry lifecycle, run beside the pure reducer from
+   * `dispatch`. Never lives inside the reducer itself.
+   */
+  const observeTurnTelemetry = useCallback(
+    (action: Action, prev: ConnectionsMap, next: ConnectionsMap) => {
+      if (envelopeEffectsMutedRef.current > 0) return
+      const trackers = turnTelemetryRef.current
+      const now = Date.now()
+      const conversationIdFor = (key: string): number | null =>
+        lastConnectParamsRef.current.get(key)?.conversationId ?? null
+
+      const flushTracker = (
+        key: string,
+        completedMessage: LiveMessage | null
+      ): void => {
+        const tracker = trackers.get(key)
+        if (!tracker) return
+        trackers.delete(key)
+        tracker.setConversationId(conversationIdFor(key))
+        if (!completedMessage || !hasRenderableLiveContent(completedMessage)) {
+          return
+        }
+        const telemetry = tracker.finish(
+          now,
+          estimateLiveOutputTokens(completedMessage)
+        )
+        // Incomplete/echoed turns never observed output/tools write no
+        // misleading record.
+        if (telemetry.stepCount <= 0 && telemetry.measuredTokPerSec == null) {
+          return
+        }
+        recordTurnTelemetry(tracker.turnId, tracker.conversationId, telemetry)
+      }
+
+      switch (action.type) {
+        case "STATUS_CHANGED": {
+          const key = action.contextKey
+          const prevConn = prev.get(key)
+          const nextConn = next.get(key)
+          if (action.status === "prompting") {
+            if (prevConn?.status === "prompting") {
+              const existing = trackers.get(key)
+              if (
+                nextConn?.liveMessage &&
+                existing &&
+                existing.turnId !== nextConn.liveMessage.id
+              ) {
+                trackers.delete(key)
+              }
+            }
+            ensureTurnTracker(key, nextConn)
+            return
+          }
+          if (prevConn?.status === "prompting" && nextConn) {
+            flushTracker(key, nextConn.liveMessage ?? prevConn.liveMessage)
+          }
+          return
+        }
+        case "HYDRATE_FROM_SNAPSHOT": {
+          const key = action.contextKey
+          const prevConn = prev.get(key)
+          const nextConn = next.get(key)
+          if (
+            prevConn?.status === "prompting" &&
+            nextConn &&
+            nextConn.status !== "prompting"
+          ) {
+            // A skipped gap / unseen turn end: don't record incomplete spans.
+            trackers.delete(key)
+            return
+          }
+          ensureTurnTracker(key, nextConn)
+          return
+        }
+        case "REKEY_CONNECTION": {
+          const tracker = trackers.get(action.fromKey)
+          if (!tracker) return
+          trackers.delete(action.fromKey)
+          trackers.set(action.toKey, tracker)
+          return
+        }
+        case "CONNECTION_REMOVED": {
+          trackers.delete(action.contextKey)
+          return
+        }
+        case "REMOVE_ALL": {
+          trackers.clear()
+          return
+        }
+        default: {
+          if ("contextKey" in action) {
+            const key = action.contextKey
+            const conn = next.get(key)
+            if (conn?.status === "prompting" && conn.liveMessage) {
+              ensureTurnTracker(key, conn)
+            }
+          }
+        }
+      }
+    },
+    [ensureTurnTracker]
+  )
+
   const dispatch = useCallback(
     (action: Action) => {
       const prev = storeRef.current.connections
@@ -4962,11 +5176,15 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
         action.type !== "BATCH_TOOL_CALL_UPDATES"
       ) {
         for (const key of prev.keys()) {
-          if (!next.has(key)) discardStreamingKey(key)
+          if (!next.has(key)) {
+            discardStreamingKey(key)
+            turnTelemetryRef.current.delete(key)
+          }
         }
       }
 
       storeRef.current.connections = next
+      observeTurnTelemetry(action, prev, next)
 
       // Fold the new state into the attention index. A streaming batch moves
       // no prompt (the deltas touch prose, not the cards), so the two hot paths
@@ -5089,6 +5307,7 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
       }
     },
     [
+      observeTurnTelemetry,
       discardStreamingKey,
       notifyKeyListeners,
       notifyAllKeyListeners,
@@ -5965,7 +6184,10 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
       // lives in `soundEventIdForEnvelope`, alongside the preference schema it
       // mirrors. Off unless configured, and self-throttling, so this is a
       // cheap no-op on the hot path.
-      if (!quiet) playEventSound(e)
+      if (!quiet) {
+        playEventSound(e)
+        noteTurnTelemetryEvent(contextKey, e)
+      }
       switch (e.type) {
         case "status_changed":
           flushStreamingQueue(contextKey)
@@ -7243,6 +7465,7 @@ export function AcpConnectionsProvider({ children }: { children: ReactNode }) {
       flushPendingToolCallUpdates,
       flushStreamingQueue,
       noteTurnNotice,
+      noteTurnTelemetryEvent,
       notifyTurnFailure,
       rememberResolvedIdentity,
       reportConfigOptionVerdict,

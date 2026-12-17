@@ -2704,7 +2704,13 @@
         "cacheRead": "قراءة الكاش",
         "cacheWrite": "كتابة الكاش",
         "total": "الإجمالي",
-        "cacheHit": "معدل إصابة الكاش"
+        "cacheHit": "معدل إصابة الكاش",
+        "turnSummary": "الدور الحالي / الأخير",
+        "turnElapsed": "الوقت المنقضي",
+        "turnSpeed": "السرعة",
+        "turnCost": "التكلفة المقدّرة",
+        "liveSpeedAria": "سرعة الإخراج المقدّرة",
+        "liveSpeedTooltip": "سرعة الإخراج المقدّرة (النص + التفكير)"
       },
       "quickActions": {
         "title": "إجراءات سريعة",
@@ -4094,14 +4100,25 @@
         "jumpToPreviousUserMessage": "الانتقال إلى رسالة المستخدم",
         "showMore": "عرض المزيد",
         "showLess": "طي",
-        "resizeWidth": "اسحب لتغيير عرض المحادثة · انقر مرتين للإعادة"
+        "resizeWidth": "اسحب لتغيير عرض المحادثة · انقر مرتين للإعادة",
+        "turnStats": "إحصاءات الدور",
+        "turnStatsOverall": "إجمالي الطلب",
+        "turnStatsElapsed": "الوقت المنقضي",
+        "turnStatsModelTime": "وقت النموذج",
+        "turnStatsToolTime": "وقت الأدوات",
+        "turnStatsAvgFirstToken": "متوسط أول رمز",
+        "turnStatsSteps": "الخطوات",
+        "turnStatsTokens": "الرموز",
+        "turnStatsCacheHitRate": "معدل إصابة التخزين المؤقت",
+        "turnStatsCost": "التكلفة"
       },
       "liveTurnStats": {
         "elapsedHours": "{value}س",
         "elapsedMinutes": "{value}د",
         "elapsedSeconds": "{value}ث",
         "outputSpeedAria": "السرعة التقديرية للإخراج",
-        "outputSpeedTooltip": "السرعة التقديرية للإخراج (نص + تفكير)"
+        "outputSpeedTooltip": "السرعة التقديرية للإخراج (نص + تفكير)",
+        "steps": "{count} خطوات"
       },
       "jsonTree": {
         "viewRaw": "عرض JSON الخام",

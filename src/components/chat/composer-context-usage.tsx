@@ -1,20 +1,44 @@
 "use client"
 
-import { useCallback, useSyncExternalStore } from "react"
-import { Coins } from "lucide-react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react"
+import { Coins, Plane } from "lucide-react"
 import { useTranslations } from "next-intl"
-import { useConnectionStore } from "@/contexts/acp-connections-context"
+import { useShallow } from "zustand/react/shallow"
+import {
+  useConnectionStore,
+  type ConnectionStoreApi,
+  type LiveMessage,
+} from "@/contexts/acp-connections-context"
 import { useTabStore } from "@/contexts/tab-context"
-import { useConversationRuntimeStore } from "@/stores/conversation-runtime-store"
+import {
+  useConversationRuntimeStore,
+  type ConversationRuntimeSession,
+} from "@/stores/conversation-runtime-store"
 import { ComposerUsageLimits } from "@/components/usage-limits/composer-usage-limits"
-import type { AgentType } from "@/lib/types"
+import { useTokenOutputSpeed } from "@/hooks/use-token-output-speed"
+import { useModelRateIndex } from "@/hooks/use-model-rate-index"
+import { estimateItemCost, resolveRate } from "@/lib/model-api-rates"
+import type { AgentType, MessageTurn, TurnUsage } from "@/lib/types"
 import { formatTokenCount } from "@/lib/token-format"
 import { formatContextWindowPercent } from "@/lib/context-window"
 import {
   CACHE_HIT_RATE_DIGITS,
   cacheHitRatio,
   formatPercent,
+  formatUsd,
 } from "@/lib/token-usage"
+import {
+  computeOverallTokensPerSecond,
+  formatTokenRate,
+  formatTurnDuration,
+  getTurnTelemetry,
+} from "@/lib/turn-telemetry-store"
 import {
   Popover,
   PopoverContent,
@@ -25,6 +49,308 @@ const ICON_RADIUS = 6
 const ICON_CENTER = 8
 const ICON_VIEWBOX = 16
 const ICON_CIRCUMFERENCE = 2 * Math.PI * ICON_RADIUS
+
+interface LastTurnSnapshot {
+  id: string | null
+  usage: TurnUsage | null
+  model: string | null
+  durationMs: number | null
+  completedAt: string | null
+}
+
+const EMPTY_LAST_TURN: LastTurnSnapshot = {
+  id: null,
+  usage: null,
+  model: null,
+  durationMs: null,
+  completedAt: null,
+}
+
+/**
+ * Aggregate the trailing consecutive assistant sub-turns the same way the
+ * transcript merges a reply: summed usage/duration, latest completed_at, first
+ * model in the run.
+ */
+function aggregateAssistantRun(
+  turns: readonly MessageTurn[]
+): LastTurnSnapshot {
+  let end = -1
+  for (let i = turns.length - 1; i >= 0; i--) {
+    if (turns[i].role === "assistant") {
+      end = i
+      break
+    }
+  }
+  if (end === -1) return EMPTY_LAST_TURN
+  const start = (() => {
+    let i = end
+    while (i > 0 && turns[i - 1].role === "assistant") i -= 1
+    return i
+  })()
+  let usage: TurnUsage | null = null
+  let durationMs: number | null = null
+  let completedAt: string | null = null
+  let model: string | null = null
+  for (let i = start; i <= end; i++) {
+    const turn = turns[i]
+    if (turn.usage) {
+      if (!usage) usage = { ...turn.usage }
+      else {
+        usage.input_tokens += turn.usage.input_tokens
+        usage.output_tokens += turn.usage.output_tokens
+        usage.cache_creation_input_tokens +=
+          turn.usage.cache_creation_input_tokens
+        usage.cache_read_input_tokens += turn.usage.cache_read_input_tokens
+      }
+    }
+    if (typeof turn.duration_ms === "number") {
+      durationMs = (durationMs ?? 0) + turn.duration_ms
+    }
+    if (turn.completed_at) completedAt = turn.completed_at
+    if (!model && turn.model) model = turn.model
+  }
+  if (!model) model = turns[end].model ?? null
+  return { id: turns[start].id, usage, model, durationMs, completedAt }
+}
+
+function lastAssistantTurnSnapshot(
+  session: ConversationRuntimeSession | undefined
+): LastTurnSnapshot {
+  if (!session) return EMPTY_LAST_TURN
+  const local = aggregateAssistantRun(session.localTurns ?? [])
+  if (local.id != null) return local
+  const backgroundTurns = session.backgroundTurns ?? []
+  if (backgroundTurns.length > 0) {
+    const background = aggregateAssistantRun(
+      backgroundTurns.map((entry) => entry.turn)
+    )
+    if (background.id != null) return background
+  }
+  return aggregateAssistantRun(session.detail?.turns ?? [])
+}
+
+/**
+ * Inline live speed badge shown beside the context ring while a turn streams.
+ * It mounts only when the connection's streaming live-message id changes, and
+ * samples the store through `useTokenOutputSpeed`'s getter on its 500ms
+ * cadence — so wire events never re-render the composer footer.
+ */
+function LiveOutputSpeedBadge({
+  tabId,
+  store,
+}: {
+  tabId: string
+  store: ConnectionStoreApi
+}) {
+  const t = useTranslations("Folder.statusBar.tokens")
+  const readMessage = useCallback((): LiveMessage | null => {
+    const conn = store.getConnection(tabId)
+    if (conn?.status !== "prompting") return null
+    return conn.liveMessage ?? null
+  }, [store, tabId])
+  const tps = useTokenOutputSpeed(null, false, readMessage)
+  if (tps == null) return null
+  return (
+    <span
+      className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-1.5 py-0.5 text-[0.625rem] leading-none tabular-nums text-muted-foreground"
+      title={t("liveSpeedTooltip")}
+    >
+      <Plane aria-label={t("liveSpeedAria")} className="h-2.5 w-2.5 shrink-0" />
+      {formatTokenRate(tps)}
+    </span>
+  )
+}
+
+function TurnSummaryCard({
+  title,
+  rows,
+}: {
+  title: string
+  rows: Array<{ key: string; label: string; value: string }>
+}) {
+  return (
+    <div className="space-y-1 border-t border-border pt-1.5">
+      <div className="text-xs leading-none font-medium">{title}</div>
+      <div className="space-y-0.5">
+        {rows.map((row) => (
+          <div
+            key={row.key}
+            className="flex items-center justify-between gap-2 py-0.5 text-xs leading-none text-muted-foreground"
+          >
+            <span className="whitespace-nowrap">{row.label}</span>
+            <span className="shrink-0 tabular-nums">{row.value}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function LiveTurnSummary({
+  tabId,
+  store,
+}: {
+  tabId: string
+  store: ConnectionStoreApi
+}) {
+  const t = useTranslations("Folder.statusBar.tokens")
+  const liveStartedAt =
+    store.getConnection(tabId)?.liveMessage?.startedAt ?? null
+  const [now, setNow] = useState(() => Date.now())
+  const readMessage = useCallback((): LiveMessage | null => {
+    const conn = store.getConnection(tabId)
+    if (conn?.status !== "prompting") return null
+    return conn.liveMessage ?? null
+  }, [store, tabId])
+  const speed = useTokenOutputSpeed(null, false, readMessage)
+
+  useEffect(() => {
+    const tick = () => setNow(Date.now())
+    const resume = setTimeout(tick, 0)
+    const timer = setInterval(tick, 1_000)
+    return () => {
+      clearTimeout(resume)
+      clearInterval(timer)
+    }
+  }, [])
+
+  const rows: Array<{ key: string; label: string; value: string }> = []
+  if (liveStartedAt != null) {
+    rows.push({
+      key: "elapsed",
+      label: t("turnElapsed"),
+      value: formatTurnDuration(Math.max(0, now - liveStartedAt)),
+    })
+  }
+  if (speed != null) {
+    rows.push({
+      key: "speed",
+      label: t("turnSpeed"),
+      value: formatTokenRate(speed),
+    })
+  }
+  if (rows.length === 0) return null
+  return <TurnSummaryCard title={t("turnSummary")} rows={rows} />
+}
+
+function LastTurnSummary({
+  runtimeConversationId,
+  telemetryConversationId,
+}: {
+  runtimeConversationId: number | null
+  telemetryConversationId: number | null
+}) {
+  const t = useTranslations("Folder.statusBar.tokens")
+  const lastTurn = useConversationRuntimeStore(
+    useShallow((state) => {
+      if (runtimeConversationId == null) return EMPTY_LAST_TURN
+      return lastAssistantTurnSnapshot(
+        state.byConversationId.get(runtimeConversationId)
+      )
+    })
+  )
+  const completedAtMs = useMemo(() => {
+    if (!lastTurn.completedAt) return null
+    const ms = Date.parse(lastTurn.completedAt)
+    return Number.isFinite(ms) ? ms : null
+  }, [lastTurn.completedAt])
+  const telemetry = getTurnTelemetry({
+    turnId: lastTurn.id,
+    conversationId: telemetryConversationId,
+    completedAtMs,
+  })
+  const durationMs = lastTurn.durationMs
+  const hasTurnUsage =
+    lastTurn.usage != null &&
+    lastTurn.usage.input_tokens +
+      lastTurn.usage.output_tokens +
+      lastTurn.usage.cache_creation_input_tokens +
+      lastTurn.usage.cache_read_input_tokens >
+      0
+  const rateIndex = useModelRateIndex(hasTurnUsage && lastTurn.model != null)
+  const costUsd = useMemo(() => {
+    if (!rateIndex || !lastTurn.usage || !lastTurn.model) return null
+    const rate = resolveRate(rateIndex, lastTurn.model)
+    if (!rate) return null
+    const cost = estimateItemCost(
+      {
+        input_tokens: lastTurn.usage.input_tokens,
+        output_tokens: lastTurn.usage.output_tokens,
+        cache_creation_tokens: lastTurn.usage.cache_creation_input_tokens,
+        cache_read_tokens: lastTurn.usage.cache_read_input_tokens,
+      },
+      rate
+    )
+    return cost.usd
+  }, [rateIndex, lastTurn.usage, lastTurn.model])
+
+  const elapsedMs =
+    telemetry && telemetry.totalDurationMs > 0
+      ? telemetry.totalDurationMs
+      : typeof durationMs === "number" && durationMs > 0
+        ? durationMs
+        : null
+  const speed = computeOverallTokensPerSecond(
+    lastTurn.usage,
+    durationMs,
+    telemetry
+  )
+
+  const rows: Array<{ key: string; label: string; value: string }> = []
+  if (elapsedMs != null) {
+    rows.push({
+      key: "elapsed",
+      label: t("turnElapsed"),
+      value: formatTurnDuration(elapsedMs),
+    })
+  }
+  if (speed != null) {
+    rows.push({
+      key: "speed",
+      label: t("turnSpeed"),
+      value: formatTokenRate(speed),
+    })
+  }
+  if (costUsd != null) {
+    rows.push({
+      key: "cost",
+      label: t("turnCost"),
+      value: formatUsd(costUsd),
+    })
+  }
+  if (rows.length === 0) return null
+  return <TurnSummaryCard title={t("turnSummary")} rows={rows} />
+}
+
+function ComposerTurnSummary({
+  tabId,
+  store,
+  liveStreamingId,
+  runtimeConversationId,
+  telemetryConversationId,
+}: {
+  tabId: string | null
+  store: ConnectionStoreApi
+  liveStreamingId: string | null
+  runtimeConversationId: number | null
+  telemetryConversationId: number | null
+}) {
+  if (liveStreamingId && tabId) {
+    return (
+      <LiveTurnSummary
+        key={`${tabId}:${liveStreamingId}`}
+        tabId={tabId}
+        store={store}
+      />
+    )
+  }
+  return (
+    <LastTurnSummary
+      runtimeConversationId={runtimeConversationId}
+      telemetryConversationId={telemetryConversationId}
+    />
+  )
+}
 
 /**
  * Context-window usage circle (+ token breakdown popover) shown in the row below
@@ -61,6 +387,15 @@ export function ComposerContextUsage({
       ? (s.byConversationId.get(runtimeConversationId)?.sessionStats ?? null)
       : null
   )
+  const telemetryConversationId = useConversationRuntimeStore((s) => {
+    if (runtimeConversationId == null) return null
+    const session = s.byConversationId.get(runtimeConversationId)
+    if (!session) return null
+    return (
+      session.dbConversationId ??
+      (runtimeConversationId > 0 ? runtimeConversationId : null)
+    )
+  })
   const usage = sessionStats?.total_usage
 
   const subscribeConn = useCallback(
@@ -94,6 +429,20 @@ export function ComposerContextUsage({
     subscribeConn,
     getUsageReportId,
     getUsageReportId
+  )
+  // The streaming live message's ID only: content changes stay inside the
+  // connection store and never re-render this footer. A new/ended turn flips
+  // the string, mounting/unmounting the speed badge and summary.
+  const getLiveStreamingId = useCallback(() => {
+    if (!tabId) return null
+    const conn = store.getConnection(tabId)
+    if (conn?.status !== "prompting") return null
+    return conn.liveMessage?.id ?? null
+  }, [store, tabId])
+  const liveStreamingId = useSyncExternalStore(
+    subscribeConn,
+    getLiveStreamingId,
+    getLiveStreamingId
   )
 
   const rawLiveUsed = liveUsage?.used ?? null
@@ -186,7 +535,8 @@ export function ComposerContextUsage({
       )
     : null
 
-  if (!hasContext && !hasTokenSection) return null
+  const hasLiveStreaming = liveStreamingId != null && tabId != null
+  if (!hasContext && !hasTokenSection && !hasLiveStreaming) return null
 
   // Native hover hint mirroring the popover's headline (the popover stays for
   // the full breakdown on click).
@@ -194,7 +544,9 @@ export function ComposerContextUsage({
     ? contextUsed != null && contextMax != null
       ? `${t("contextWindow")}: ${formatContextWindowPercent(contextPercent)} (${formatTokenCount(contextUsed)} / ${formatTokenCount(contextMax)})`
       : `${t("contextWindow")}: ${formatContextWindowPercent(contextPercent)}`
-    : `${t("tokenUsage")}: ${formatTokenCount(total ?? 0)}`
+    : hasTokenSection
+      ? `${t("tokenUsage")}: ${formatTokenCount(total ?? 0)}`
+      : t("liveSpeedTooltip")
 
   return (
     <Popover>
@@ -238,12 +590,19 @@ export function ComposerContextUsage({
               </svg>
               <span>{formatContextWindowPercent(contextPercent)}</span>
             </>
-          ) : (
+          ) : hasTokenSection ? (
             <>
               <Coins className="size-3.5" />
               <span>{formatTokenCount(total ?? 0)}</span>
             </>
-          )}
+          ) : null}
+          {liveStreamingId && tabId ? (
+            <LiveOutputSpeedBadge
+              key={`${tabId}:${liveStreamingId}`}
+              tabId={tabId}
+              store={store}
+            />
+          ) : null}
         </button>
       </PopoverTrigger>
       <PopoverContent side="top" align="end" className="w-56 gap-2 p-3 text-xs">
@@ -320,6 +679,13 @@ export function ComposerContextUsage({
             </div>
           </>
         ) : null}
+        <ComposerTurnSummary
+          tabId={tabId}
+          store={store}
+          liveStreamingId={liveStreamingId}
+          runtimeConversationId={runtimeConversationId}
+          telemetryConversationId={telemetryConversationId}
+        />
         {agentType ? (
           <ComposerUsageLimits agentType={agentType} reportId={usageReportId} />
         ) : null}
