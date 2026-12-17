@@ -1,6 +1,7 @@
 import { create } from "zustand"
 
 import type { MessageNavEntry } from "@/components/message/conversation-message-nav"
+import type { AgentSessionRequest } from "@/components/message/session-viewer-host-context"
 import type { DelegationCardSource } from "@/hooks/use-delegation-card-model"
 import type { FileChangeStat } from "@/lib/session-files"
 import type { PlanEntryInfo } from "@/lib/types"
@@ -64,12 +65,23 @@ export interface TranscriptInsightsActions {
   retryEarlierNav: () => void
 }
 
+/** All sub-agents the transcript knows about, for the Session Details list:
+ *  delegation sources across the loaded messages and verified native harness
+ *  sessions (with real native session ids). */
+export interface TranscriptSubAgentsInsights {
+  delegations: readonly DelegationCardSource[]
+  nativeSessions: readonly AgentSessionRequest[]
+}
+
 export interface TranscriptInsights {
   nav: TranscriptNavInsights
   plan: TranscriptPlanInsights
   /** Must keep its identity for as long as its publisher lives: a new object
    *  counts as a change. */
   actions: TranscriptInsightsActions
+  /** Optional so publishers that predate the sub-agent directory (and tests)
+   *  stay valid; absent means nothing published for it. */
+  subAgents?: TranscriptSubAgentsInsights
 }
 
 interface PublishedInsights {
@@ -150,6 +162,20 @@ function sameDelegationSource(
       (a.errorText ?? null) === (b.errorText ?? null) &&
       a.state === b.state &&
       sameMeta(a.meta, b.meta))
+  )
+}
+
+function sameAgentSession(
+  a: AgentSessionRequest,
+  b: AgentSessionRequest
+): boolean {
+  return (
+    a === b ||
+    (a.sessionId === b.sessionId &&
+      a.agentType === b.agentType &&
+      (a.subagentType ?? null) === (b.subagentType ?? null) &&
+      (a.description ?? null) === (b.description ?? null) &&
+      a.live === b.live)
   )
 }
 
@@ -303,6 +329,36 @@ function mergePlan(
   return { ...next, entries }
 }
 
+function mergeSubAgents(
+  prev: TranscriptSubAgentsInsights | undefined,
+  next: TranscriptSubAgentsInsights | undefined
+): TranscriptSubAgentsInsights | undefined {
+  if (prev === next) return prev
+  if (!prev) return next
+  if (!next) return prev
+  const delegations = sameList(
+    prev.delegations,
+    next.delegations,
+    sameDelegationSource
+  )
+    ? prev.delegations
+    : next.delegations
+  const nativeSessions = sameList(
+    prev.nativeSessions,
+    next.nativeSessions,
+    sameAgentSession
+  )
+    ? prev.nativeSessions
+    : next.nativeSessions
+  if (
+    delegations === prev.delegations &&
+    nativeSessions === prev.nativeSessions
+  ) {
+    return prev
+  }
+  return { delegations, nativeSessions }
+}
+
 /**
  * `next` with every part that equals `prev`'s part replaced by `prev`'s, and
  * `prev` itself when nothing changed — so a reader that selects one part
@@ -315,10 +371,21 @@ export function mergeTranscriptInsights(
   if (prev == null || prev === next) return next
   const nav = mergeNav(prev.nav, next.nav)
   const plan = mergePlan(prev.plan, next.plan)
-  if (nav === prev.nav && plan === prev.plan && next.actions === prev.actions) {
+  const subAgents = mergeSubAgents(prev.subAgents, next.subAgents)
+  if (
+    nav === prev.nav &&
+    plan === prev.plan &&
+    next.actions === prev.actions &&
+    subAgents === prev.subAgents
+  ) {
     return prev
   }
-  return { nav, plan, actions: next.actions }
+  return {
+    nav,
+    plan,
+    actions: next.actions,
+    ...(subAgents !== undefined ? { subAgents } : {}),
+  }
 }
 
 /** Publish (or update) a conversation's insights. The latest publisher owns

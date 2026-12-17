@@ -2585,6 +2585,21 @@
       "untitled": "核查",
       "drawerDescription": "個人助手核查此會話中訊息的過程"
     },
+    "subAgents": {
+      "title": "子智慧體",
+      "total": "共 {count} 個",
+      "untitled": "子智慧體",
+      "loading": "正在載入子智慧體…",
+      "loadFailed": "載入子智慧體失敗",
+      "retry": "重試",
+      "pending": "等待子智慧體啟動…",
+      "deleted": "此子智慧體已無法使用。",
+      "backToList": "返回列表",
+      "backToParent": "返回上一層",
+      "openInTab": "作為分頁開啟",
+      "close": "關閉子智慧體",
+      "nativeTitle": "子智慧體會話"
+    },
     "conversationCard": {
       "untitledConversation": "未命名會話",
       "newConversation": "新增會話",

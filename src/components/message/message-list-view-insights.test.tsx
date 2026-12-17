@@ -310,6 +310,48 @@ describe("MessageListView insights", () => {
     })
   })
 
+  it("publishes the delegation directory and verified native sessions for the sub-agent section", () => {
+    const nativeTurns: MessageTurn[] = [
+      ...TURNS,
+      turn(
+        "a3",
+        "assistant",
+        [
+          {
+            type: "tool_use",
+            tool_use_id: "tu-grok",
+            tool_name: "spawn_subagent",
+            input_preview: JSON.stringify({
+              subagent_type: "explore",
+              description: "Explore the repo",
+            }),
+            status: "input-available",
+            meta: {
+              grokSubagentSession: { childSessionId: "grok-child-1" },
+            },
+          },
+        ],
+        5
+      ),
+    ]
+    seed({ turns: nativeTurns })
+    renderTranscript(true)
+    const subAgents = published()?.subAgents
+    expect(subAgents?.delegations.map((d) => d.parentToolUseId)).toEqual([
+      "tu-1",
+      "tu-2",
+    ])
+    expect(subAgents?.nativeSessions).toEqual([
+      expect.objectContaining({
+        kind: "agentSession",
+        sessionId: "grok-child-1",
+        agentType: "grok",
+        subagentType: "explore",
+        description: "Explore the repo",
+      }),
+    ])
+  })
+
   it("tells the navigator nothing runs while the agent is idle", () => {
     seed()
     renderTranscript(true)

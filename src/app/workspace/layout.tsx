@@ -28,6 +28,10 @@ import {
 } from "@/components/workbench/workbench-content"
 import { WorkbenchTitleAsTab } from "@/components/workbench/workbench-page-title"
 import { useAuxPanelContext } from "@/contexts/aux-panel-context"
+import {
+  DockedSubagentProvider,
+  resolveDockCapacity,
+} from "@/contexts/docked-subagent-context"
 import { useTerminalContext } from "@/contexts/terminal-context"
 import {
   useWorkspaceActions,
@@ -945,6 +949,20 @@ function FolderWorkspaceShell({ children }: { children: React.ReactNode }) {
     sidebarWidth,
   ])
 
+  // Dock capacity for the right-panel sub-agent viewer: only on desktop, on
+  // the conversations route, with enough width left for both the main column
+  // and a comfortable right panel.
+  const windowWidth = typeof window !== "undefined" ? window.innerWidth : 0
+  const dockCapacity = resolveDockCapacity({
+    isMobile: false,
+    isConversations,
+    windowWidth,
+    shellWidth: shellPanelsWidth,
+    sidebarOpen,
+    sidebarWidth: sidebarOpen ? shellSides.left : 0,
+    sidebarMinWidth,
+  })
+
   const buildShellLayout = useCallback((): [number, number, number] => {
     const { left, right, totalWidth } = shellSides
     const center = Math.max(1, totalWidth - left - right)
@@ -1250,15 +1268,19 @@ function FolderWorkspaceShell({ children }: { children: React.ReactNode }) {
   const terminalStart = startSize(terminalOpen, 28, terminalSizeRange)
 
   return (
-    // The canvas the islands sit on keeps an `--island-gap` margin at the
-    // window's left and right edges, matching the gaps between them. The
-    // padding is on a wrapper so the measured container is the panels' own
-    // width (clientWidth would count it in).
-    <div className="flex flex-1 min-h-0 overflow-hidden px-[var(--island-gap)]">
-      <div
-        ref={shellContainerRef}
-        className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
-      >
+    <DockedSubagentProvider
+      canDock={dockCapacity.canDock}
+      availableRightWidth={dockCapacity.availableRightWidth}
+    >
+      {/* The canvas the islands sit on keeps an `--island-gap` margin at the
+          window's left and right edges, matching the gaps between them. The
+          padding is on a wrapper so the measured container is the panels' own
+          width (clientWidth would count it in). */}
+      <div className="flex flex-1 min-h-0 overflow-hidden px-[var(--island-gap)]">
+        <div
+          ref={shellContainerRef}
+          className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
+        >
         <ResizablePanelGroup
           id={FOLDER_SHELL_GROUP_ID}
           ref={shellGroupRef}
@@ -1318,7 +1340,6 @@ function FolderWorkspaceShell({ children }: { children: React.ReactNode }) {
                     {workspaceElement}
                   </ExtensionAuxOverhangProvider>
                 </ResizablePanel>
-
                 {/* Closed, the gap gives up its box, not just its paint: a
                   leftover strip of canvas would sit between the workspace
                   island and the status bar. */}
@@ -1348,7 +1369,6 @@ function FolderWorkspaceShell({ children }: { children: React.ReactNode }) {
             collapsed={!auxOpen}
             disabled={!auxOpen}
           />
-
           <ResizablePanel
             id={FOLDER_SHELL_RIGHT_PANEL_ID}
             order={3}
@@ -1362,8 +1382,9 @@ function FolderWorkspaceShell({ children }: { children: React.ReactNode }) {
             <div className="h-full min-h-0 overflow-hidden">{auxElement}</div>
           </ResizablePanel>
         </ResizablePanelGroup>
+        </div>
       </div>
-    </div>
+    </DockedSubagentProvider>
   )
 }
 

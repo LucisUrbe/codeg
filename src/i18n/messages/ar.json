@@ -2585,6 +2585,21 @@
       "untitled": "تحقق",
       "drawerDescription": "عمليات تحقق الوكيل الشخصي من رسائل هذه المحادثة"
     },
+    "subAgents": {
+      "title": "الوكلاء الفرعيون",
+      "total": "{count, plural, one {# وكيل فرعي} other {# وكلاء فرعيون}}",
+      "untitled": "وكيل فرعي",
+      "loading": "جارٍ تحميل الوكلاء الفرعيين…",
+      "loadFailed": "تعذّر تحميل الوكلاء الفرعيين",
+      "retry": "إعادة المحاولة",
+      "pending": "في انتظار بدء الوكيل الفرعي…",
+      "deleted": "لم يعد هذا الوكيل الفرعي متاحًا.",
+      "backToList": "العودة إلى القائمة",
+      "backToParent": "العودة إلى الأصل",
+      "openInTab": "فتح في علامة تبويب",
+      "close": "إغلاق الوكيل الفرعي",
+      "nativeTitle": "جلسة الوكيل الفرعي"
+    },
     "conversationCard": {
       "untitledConversation": "محادثة بدون عنوان",
       "newConversation": "محادثة جديدة",

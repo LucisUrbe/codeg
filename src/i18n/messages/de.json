@@ -2585,6 +2585,21 @@
       "untitled": "Prüfung",
       "drawerDescription": "Die Prüfungen des persönlichen Agenten zu Nachrichten dieser Unterhaltung"
     },
+    "subAgents": {
+      "title": "Unteragenten",
+      "total": "{count, plural, one {# Unteragent} other {# Unteragenten}}",
+      "untitled": "Unteragent",
+      "loading": "Unteragenten werden geladen…",
+      "loadFailed": "Unteragenten konnten nicht geladen werden",
+      "retry": "Erneut versuchen",
+      "pending": "Warten auf den Start des Unteragenten…",
+      "deleted": "Dieser Unteragent ist nicht mehr verfügbar.",
+      "backToList": "Zurück zur Liste",
+      "backToParent": "Zurück zum übergeordneten",
+      "openInTab": "In Tab öffnen",
+      "close": "Unteragent schließen",
+      "nativeTitle": "Unteragenten-Sitzung"
+    },
     "conversationCard": {
       "untitledConversation": "Unbenannte Konversation",
       "newConversation": "Neue Konversation",

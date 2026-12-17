@@ -37,6 +37,7 @@ import {
 } from "@/components/message/message-list-view"
 import { useConversationDetail } from "@/hooks/use-conversation-detail"
 import { useConversationRuntimeActions } from "@/stores/conversation-runtime-store"
+import { useTabStore } from "@/stores/tab-store"
 import {
   extractPermissionToolCallId,
   useConnectionStore,
@@ -194,12 +195,21 @@ export function useLiveTranscriptBridge(
 
   // Full teardown on viewer close: cancel any in-flight metadata sync, then
   // drop the runtime session so the next open starts from a fresh
-  // `fetchDetail` instead of stale bridged state.
+  // `fetchDetail` instead of stale bridged state. Never drop a conversation
+  // that is simultaneously open as a regular main tab (e.g. the viewer popped
+  // into a tab): that tab owns its runtime session now.
   useEffect(() => {
     return () => {
       syncCancelRef.current?.()
       syncCancelRef.current = null
-      removeConversation(conversationId)
+      const openInMainTab = useTabStore
+        .getState()
+        .tabs.some(
+          (tab) =>
+            tab.conversationId === conversationId ||
+            tab.runtimeConversationId === conversationId
+        )
+      if (!openInMainTab) removeConversation(conversationId)
     }
   }, [conversationId, removeConversation])
 }

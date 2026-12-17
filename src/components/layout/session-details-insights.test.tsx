@@ -20,6 +20,45 @@ import {
   type TranscriptInsights,
   type TranscriptInsightsActions,
 } from "@/stores/transcript-insights-store"
+import {
+  resetSubsessionTreeStore,
+  useSubsessionTreeStore,
+} from "@/stores/subsession-tree-store"
+
+const listChildConversationsMock = vi.hoisted(() => vi.fn(async () => []))
+vi.mock("@/lib/api", () => ({
+  listChildConversations: listChildConversationsMock,
+}))
+vi.mock("@/hooks/use-subsession-tree-sync", () => ({
+  useSubsessionTreeSync: () => {},
+}))
+vi.mock("@/hooks/use-delegated-sub-session", () => ({
+  useDelegatedSubSession: () => ({
+    binding: undefined,
+    detail: null,
+    loading: false,
+    error: null,
+  }),
+}))
+vi.mock("@/contexts/acp-connections-context", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/contexts/acp-connections-context")
+  >()),
+  useConnectionStore: () => ({
+    subscribeKey: () => () => {},
+    getConnection: () => undefined,
+    getConnectPending: () => undefined,
+    getConnectError: () => undefined,
+    getActiveKey: () => null,
+    subscribeActiveKey: () => () => {},
+  }),
+}))
+const dockedCtl = vi.hoisted(() => ({
+  context: null as null | Record<string, unknown>,
+}))
+vi.mock("@/contexts/docked-subagent-context", () => ({
+  useOptionalDockedSubagentContext: () => dockedCtl.context,
+}))
 
 // The real host pulls in every viewer drawer; none is opened here.
 vi.mock("@/components/message/session-viewer-host", () => ({
@@ -121,6 +160,7 @@ function insights(
     nav?: Partial<TranscriptInsights["nav"]>
     plan?: Partial<TranscriptInsights["plan"]>
     actions?: TranscriptInsightsActions
+    subAgents?: TranscriptInsights["subAgents"]
   } = {}
 ): TranscriptInsights {
   return {
@@ -135,6 +175,7 @@ function insights(
     },
     plan: { entries: [], streaming: false, ...over.plan },
     actions: over.actions ?? makeActions(),
+    ...(over.subAgents ? { subAgents: over.subAgents } : {}),
   }
 }
 
@@ -142,12 +183,16 @@ function publish(value: TranscriptInsights) {
   act(() => publishTranscriptInsights(CONVERSATION, "transcript", value))
 }
 
-function panel(active = true, conversationId = CONVERSATION) {
+function panel(
+  active = true,
+  conversationId = CONVERSATION,
+  dbConversationId: number | null = null
+) {
   return (
     <NextIntlClientProvider locale="en" messages={enMessages}>
       <SessionDetailsInsights
         conversationId={conversationId}
-        dbConversationId={null}
+        dbConversationId={dbConversationId}
         active={active}
       />
     </NextIntlClientProvider>
@@ -164,6 +209,10 @@ function navDemand(): number {
 
 beforeEach(() => {
   localStorage.clear()
+  resetSubsessionTreeStore()
+  dockedCtl.context = null
+  listChildConversationsMock.mockReset()
+  listChildConversationsMock.mockResolvedValue([])
   mockAsks.mockReset()
   mockAsks.mockReturnValue(null)
   mockDetach.mockReset()
@@ -172,6 +221,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  resetSubsessionTreeStore()
   act(() => {
     retractTranscriptInsights(CONVERSATION, "transcript")
     useTranscriptInsightsStore.setState({
@@ -806,5 +856,197 @@ describe("SessionDetailsInsights", () => {
     fireEvent.click(header)
     expect(header).toHaveAttribute("aria-expanded", String(!wasOpen))
     expect(chevron().classList.contains("-rotate-90")).toBe(wasOpen)
+  })
+})
+
+describe("SubAgentsSection", () => {
+  const PARENT = 70
+  const child = (
+    id: number,
+    over: Partial<DbConversationSummary> = {}
+  ): DbConversationSummary => ({
+    id,
+    folder_id: 1,
+    title: `sub-${id}`,
+    title_locked: false,
+    agent_type: "codex",
+    status: "in_progress",
+    kind: "delegate",
+    model: null,
+    git_branch: null,
+    external_id: null,
+    message_count: 0,
+    child_count: 0,
+    created_at: `2026-11-25T10:00:0${id}.000Z`,
+    updated_at: "2026-11-25T10:00:00.000Z",
+    pinned_at: null,
+    parent_id: PARENT,
+    ...over,
+  })
+
+  function renderSubAgents(active = true, db = PARENT) {
+    return render(panel(active, CONVERSATION, db))
+  }
+
+  it("hides the section when there are no sub-agents", async () => {
+    renderSubAgents()
+    await act(async () => {})
+    expect(
+      screen.queryByRole("button", { name: /Sub-agents/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it("does not load while the panel is hidden", () => {
+    renderSubAgents(false)
+    expect(listChildConversationsMock).not.toHaveBeenCalled()
+    expect(
+      screen.queryByRole("button", { name: /Sub-agents/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it("reuses the shared sub-session cache instead of refetching", () => {
+    useSubsessionTreeStore.setState({
+      childrenByParent: new Map([[PARENT, [child(71)]]]),
+    })
+    renderSubAgents()
+    expect(listChildConversationsMock).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole("button", { name: /Sub-agents/ })
+    ).toHaveTextContent("1 sub-agent")
+    expect(screen.getByText("sub-71")).toBeInTheDocument()
+  })
+
+  it("shows loading and a retryable error state", async () => {
+    let reject!: (e: Error) => void
+    listChildConversationsMock.mockImplementationOnce(
+      () => new Promise((_resolve, rej) => (reject = rej))
+    )
+    renderSubAgents()
+    await act(async () => {})
+    expect(screen.getByText("Loading sub-agents…")).toBeInTheDocument()
+    await act(async () => {
+      reject(new Error("boom"))
+    })
+    expect(screen.getByText("Couldn't load sub-agents")).toBeInTheDocument()
+    const retry = screen.getByRole("button", { name: "Retry" })
+    listChildConversationsMock.mockResolvedValueOnce([])
+    fireEvent.click(retry)
+    await act(async () => {})
+    await act(async () => {})
+    expect(
+      screen.queryByRole("button", { name: /Sub-agents/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it("merges DB delegates with live delegations and native sessions by identity, excluding ask/check", async () => {
+    const open = vi.fn()
+    dockedCtl.context = {
+      canDock: true,
+      open,
+      push: vi.fn(),
+      pop: vi.fn(),
+      backToList: vi.fn(),
+      close: vi.fn(),
+      stack: [],
+      activeEntry: null,
+      ownerConversationId: CONVERSATION,
+    }
+    useSubsessionTreeStore.setState({
+      childrenByParent: new Map([
+        [
+          PARENT,
+          [
+            child(71, { parent_tool_use_id: "tu-1", title: "Audit auth" }),
+            child(72, { kind: "ask", title: "Ask child" }),
+            child(73, { kind: "check", title: "Check child" }),
+          ],
+        ],
+      ]),
+    })
+    publish(
+      insights({
+        subAgents: {
+          delegations: [
+            {
+              parentToolUseId: "tu-1",
+              input: JSON.stringify({
+                agent_type: "codex",
+                task: "Audit auth",
+              }),
+              state: "output-available",
+              meta: {
+                "codeg.delegation": {
+                  status: "running",
+                  child_conversation_id: 71,
+                },
+              },
+            },
+            {
+              parentToolUseId: "tu-2",
+              input: JSON.stringify({
+                agent_type: "claude_code",
+                task: "Pending review task",
+              }),
+              state: "input-available",
+            },
+          ],
+          nativeSessions: [
+            {
+              kind: "agentSession",
+              sessionId: "sess-1",
+              agentType: "grok",
+              subagentType: "explore",
+              description: "Explore the repo",
+              live: true,
+            },
+            {
+              kind: "agentSession",
+              sessionId: "",
+              agentType: "grok",
+              live: false,
+            },
+          ],
+        },
+      })
+    )
+    renderSubAgents()
+    expect(
+      screen.getByRole("button", { name: /Sub-agents/ })
+    ).toHaveTextContent("3 sub-agents")
+    // One DB row (not duplicated by its matched live delegation), the pending
+    // delegation, and the verified native session.
+    expect(screen.getByText("Audit auth")).toBeInTheDocument()
+    expect(screen.getByText("Pending review task")).toBeInTheDocument()
+    expect(screen.getByText("Explore the repo")).toBeInTheDocument()
+    expect(screen.queryByText("Ask child")).not.toBeInTheDocument()
+    expect(screen.queryByText("Check child")).not.toBeInTheDocument()
+    expect(
+      screen.getAllByText(/codex|Claude Code|Grok/i).length
+    ).toBeGreaterThan(0)
+
+    // Opening each row routes to the docked viewer with the right entry shape.
+    fireEvent.click(screen.getByText("Audit auth").closest("button")!)
+    expect(open).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        kind: "dbChild",
+        conversationId: 71,
+        parentToolUseId: "tu-1",
+      })
+    )
+    fireEvent.click(screen.getByText("Pending review task").closest("button")!)
+    expect(open).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        kind: "delegation",
+        source: expect.objectContaining({ parentToolUseId: "tu-2" }),
+      })
+    )
+    fireEvent.click(screen.getByText("Explore the repo").closest("button")!)
+    expect(open).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        kind: "agentSession",
+        sessionId: "sess-1",
+        agentType: "grok",
+      })
+    )
   })
 })

@@ -55,6 +55,7 @@ import { WorkbenchRouteConversationSync } from "@/components/workspace/workbench
 import { PersonalAgentOpenBridge } from "@/components/personal-agent/open-bridge"
 import { WorkspaceRestoreNotices } from "@/components/workspace/workspace-restore-notices"
 import { HeavyPluginsWarmup } from "@/components/ai-elements/heavy-plugins-warmup"
+import { useSubsessionTreeSync } from "@/hooks/use-subsession-tree-sync"
 
 /*
  * Every provider and always-mounted host a workspace page needs, moved here
@@ -72,6 +73,11 @@ function TabKeysSync() {
   useEffect(() => {
     registerOpenTabKeys(keys)
   }, [keys, registerOpenTabKeys])
+  return null
+}
+
+function SubsessionTreeSync() {
+  useSubsessionTreeSync()
   return null
 }
 
@@ -96,6 +102,7 @@ function WorkspaceProviderTree({
                     window; which tags a conversation carries rides on its
                     summary instead. */}
                 <ConversationTagsSync />
+                <SubsessionTreeSync />
                 <AssistantsSync />
                 {/* Extension contributions (plan §8.1); does nothing while
                     "Experimental: Extensions" is off. */}

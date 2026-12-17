@@ -2585,6 +2585,21 @@
       "untitled": "Check",
       "drawerDescription": "The personal agent's checks of messages in this conversation"
     },
+    "subAgents": {
+      "title": "Sub-agents",
+      "total": "{count, plural, one {# sub-agent} other {# sub-agents}}",
+      "untitled": "Sub-agent",
+      "loading": "Loading sub-agents…",
+      "loadFailed": "Couldn't load sub-agents",
+      "retry": "Retry",
+      "pending": "Waiting for the sub-agent to start…",
+      "deleted": "This sub-agent is no longer available.",
+      "backToList": "Back to list",
+      "backToParent": "Back to parent",
+      "openInTab": "Open in tab",
+      "close": "Close sub-agent",
+      "nativeTitle": "Sub-agent session"
+    },
     "conversationCard": {
       "untitledConversation": "Untitled conversation",
       "newConversation": "New Conversation",
