@@ -225,14 +225,27 @@ INSTA_UPDATE=auto cargo test --features test-utils                     # 根包�
   (cd src-tauri && cargo clean --profile dev)
   ```
 
-### 3. 低体积构建 macOS `.app`
+### 3. 低体积构建与固定签名 macOS `.app`
 
 - 正式构建前务必 `unset CODEG_SKIP_SIDECAR`，确保 sidecar（`codeg-mcp`、`codeg-cli`、`codeg-computer-helper.app`）与当前版本一致；Tauri 会自动合并 `src-tauri/tauri.macos.conf.json`。
+- **避免覆盖 `/Applications/codeg.app` 后重置 Keychain 与 TCC 权限**：默认 ad-hoc 签名每次重编都会改变二进制 CDHash，导致 macOS 重置钥匙串授权与文件/辅助功能/录屏等权限。构建时传入本机固定的代码签名证书（`Apple Development` 或本地长期自签名代码签名证书，可用 `security find-identity -v -p codesigning` 查看；切勿将个人邮箱或 Team ID 硬编码进仓库）即可写入稳定的 Designated Requirement，后续同证书覆盖不再重置权限。
 - 显式指定 `--target aarch64-apple-darwin` 以与 `prepare-sidecars.mjs` 复用同一 `target/aarch64-apple-darwin/release` 目录（避免生成两套编译产物），用 `--bundles app` 跳过 `.dmg`，并剥离符号表缩小产物：
   ```bash
   unset CODEG_SKIP_SIDECAR
-  CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_DEBUG=0 \
+  # 若本机存在固定代码签名证书，自动取第一张（也可手动指定证书名称）
+  APPLE_SIGNING_IDENTITY="${APPLE_SIGNING_IDENTITY:-$(security find-identity -v -p codesigning | awk -F'"' '/"/{print $2; exit}')}" \
+    CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_DEBUG=0 \
     pnpm tauri build --target aarch64-apple-darwin --bundles app
+  ```
+- **对已构建的 `.app` 补签（由内而外签名并校验）**：若构建时未传 `APPLE_SIGNING_IDENTITY`，也可对已产出的包直接由内而外签名：
+  ```bash
+  APP="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/codeg.app"
+  SIGN_ID="${APPLE_SIGNING_IDENTITY:-$(security find-identity -v -p codesigning | awk -F'"' '/"/{print $2; exit}')}"
+  codesign --force --sign "$SIGN_ID" "$APP/Contents/Helpers/codeg-computer-helper.app"
+  codesign --force --sign "$SIGN_ID" "$APP/Contents/MacOS/codeg-mcp"
+  codesign --force --sign "$SIGN_ID" "$APP/Contents/MacOS/codeg-cli"
+  codesign --force --sign "$SIGN_ID" "$APP"
+  codesign --verify --deep --strict --verbose=2 "$APP"
   ```
 - 产出路径：`src-tauri/target/aarch64-apple-darwin/release/bundle/macos/codeg.app`。构建完成后可删除 `src-tauri/target/aarch64-apple-darwin/release/` 下的 `build`、`deps`、`.fingerprint`、`incremental` 及独立二进制等中间文件（仅保留 `bundle/`），将构建占用压到仅 `.app` 自身大小。
 
