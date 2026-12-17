@@ -20,6 +20,18 @@ function asText(v: unknown): string | null {
   return typeof v === "string" && v.length > 0 ? v : null
 }
 
+function numericContextUsagePct(
+  meta: Record<string, unknown> | null | undefined
+): number | null {
+  const progress = meta?.grokSubagentProgress
+  if (!progress || typeof progress !== "object" || Array.isArray(progress)) {
+    return null
+  }
+  const raw = (progress as Record<string, unknown>).contextUsagePct
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) return null
+  return Math.max(0, Math.min(100, raw))
+}
+
 /**
  * The child's own session, when the sub-agent ran as a standalone session on
  * disk (Grok `spawn_subagent`, Antigravity `invoke_subagent`, Codex's native
@@ -68,12 +80,14 @@ export function extractAgentSessionRequest(
     if (!info || info.agents.length !== 1) return null
     const threadId = info.agents[0]!.threadId
     if (!isCodexThreadId(threadId)) return null
+    const model = asText(info.model)
     return {
       kind: "agentSession",
       sessionId: threadId,
       agentType: "codex",
       subagentType: null,
       description: info.prompt?.trim() || null,
+      ...(model ? { model } : {}),
       live: isUnsettledPartState(part),
     }
   }
@@ -106,12 +120,25 @@ export function extractAgentSessionRequest(
     (childSession.agentType === "grok" &&
       part.meta?.grokSubagentProgress != null) ||
     (isCodexSubagent && isAsyncLaunchAckText(part.output))
+  // A Claude Code fork ignores `model` (it inherits the parent's), so that
+  // argument must not be presented as the child's verified model.
+  const isClaudeFork =
+    (asText(parsed?.subagent_type) ??
+      (part.input ? extractJsonField(part.input, "subagent_type") : null)) ===
+    "fork"
+  const model = isClaudeFork
+    ? null
+    : (asText(parsed?.model) ??
+      (part.input ? extractJsonField(part.input, "model") : null))
+  const contextUsagePct = numericContextUsagePct(part.meta)
   return {
     kind: "agentSession",
     sessionId: childSession.sessionId,
     agentType: childSession.agentType,
     subagentType,
     description,
+    ...(model ? { model } : {}),
+    ...(contextUsagePct != null ? { contextUsagePct } : {}),
     live,
   }
 }

@@ -14,13 +14,19 @@ import type { MessageTurn, SessionStats, TurnUsage } from "@/lib/types"
 const live = vi.hoisted(() => {
   const state = {
     conn: undefined as unknown,
+    connections: null as Map<string, unknown> | null,
     listeners: new Set<() => void>(),
   }
   return {
     state,
     // Stable: the component's useCallback deps include it.
     store: {
-      getConnection: () => state.conn,
+      getConnection: (key?: string) => {
+        if (state.connections && key && state.connections.has(key)) {
+          return state.connections.get(key)
+        }
+        return state.conn
+      },
       subscribeKey: (_key: string, cb: () => void) => {
         state.listeners.add(cb)
         return () => state.listeners.delete(cb)
@@ -30,6 +36,7 @@ const live = vi.hoisted(() => {
 })
 vi.mock("@/contexts/acp-connections-context", () => ({
   useConnectionStore: () => live.store,
+  useOptionalConnectionStore: () => live.store,
 }))
 vi.mock("@/contexts/tab-context", () => ({ useTabStore: vi.fn() }))
 // The account limits at the popover's end have their own tests; here only
@@ -54,7 +61,10 @@ vi.mock("@/stores/conversation-runtime-store", async () => {
   return { useConversationRuntimeStore: store }
 })
 
-import { ComposerContextUsage } from "./composer-context-usage"
+import {
+  ComposerContextUsage,
+  SessionContextUsage,
+} from "./composer-context-usage"
 import { useTabStore } from "@/contexts/tab-context"
 import { useConversationRuntimeStore } from "@/stores/conversation-runtime-store"
 
@@ -540,5 +550,226 @@ describe("ComposerContextUsage last turn summary", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe("SessionContextUsage explicit targets", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    live.state.conn = undefined
+    live.state.connections = null
+    live.state.listeners.clear()
+    runtimeStore.setState({ byConversationId: new Map() })
+    mockTabs.mockImplementation((sel: (s: { tabs: unknown[] }) => unknown) =>
+      sel({ tabs: [] })
+    )
+  })
+
+  it("renders from explicit conversation and connection ids without a tab", () => {
+    live.state.connections = new Map([
+      [
+        "child-conn",
+        { usage: { used: 50_000, size: 200_000 }, liveMessage: null },
+      ],
+    ])
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <SessionContextUsage conversationId={101} connectionId="child-conn" />
+      </NextIntlClientProvider>
+    )
+    const button = screen.getByRole("button")
+    expect(button.textContent).toBe("25.0%")
+    expect(button.getAttribute("title")).toContain("25.0%")
+    expect(button.getAttribute("title")).toContain("50K / 200K")
+  })
+
+  it("keeps two concurrent child sessions' usage strictly isolated", () => {
+    live.state.connections = new Map([
+      [
+        "child-a",
+        { usage: { used: 50_000, size: 200_000 }, liveMessage: null },
+      ],
+      [
+        "child-b",
+        { usage: { used: 120_000, size: 200_000 }, liveMessage: null },
+      ],
+    ])
+    runtimeStore.setState({
+      byConversationId: new Map([
+        [
+          201,
+          {
+            sessionStats: {
+              total_usage: usage({ input_tokens: 1_000 }),
+              total_tokens: 1_000,
+              total_duration_ms: 0,
+            } as SessionStats,
+          },
+        ],
+        [
+          202,
+          {
+            sessionStats: {
+              total_usage: usage({ input_tokens: 2_000 }),
+              total_tokens: 2_000,
+              total_duration_ms: 0,
+            } as SessionStats,
+          },
+        ],
+      ]),
+    })
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <div data-testid="a">
+          <SessionContextUsage conversationId={201} connectionId="child-a" />
+        </div>
+        <div data-testid="b">
+          <SessionContextUsage conversationId={202} connectionId="child-b" />
+        </div>
+      </NextIntlClientProvider>
+    )
+    const a = screen.getByTestId("a").querySelector("button")
+    const b = screen.getByTestId("b").querySelector("button")
+    expect(a?.getAttribute("title")).toContain("25.0%")
+    expect(b?.getAttribute("title")).toContain("60.0%")
+  })
+
+  it("uses an explicit retained fallback pair when no connection is live", () => {
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <SessionContextUsage
+          conversationId={null}
+          connectionId={null}
+          fallbackUsage={{ used: 10_000, size: 40_000 }}
+        />
+      </NextIntlClientProvider>
+    )
+    const button = screen.getByRole("button")
+    expect(button.textContent).toBe("25.0%")
+    expect(button.getAttribute("title")).toContain("10K / 40K")
+  })
+
+  it("hides zero/negative or missing-denominator reports instead of showing 0%", () => {
+    const { rerender } = render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <SessionContextUsage
+          conversationId={null}
+          connectionId={null}
+          fallbackUsage={{ used: 1_000, size: 0 }}
+        />
+      </NextIntlClientProvider>
+    )
+    expect(screen.queryByRole("button")).not.toBeInTheDocument()
+
+    rerender(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <SessionContextUsage
+          conversationId={7}
+          connectionId="child-zero"
+          fallbackUsage={{ used: 0, size: 0 }}
+        />
+      </NextIntlClientProvider>
+    )
+    expect(screen.queryByRole("button")).not.toBeInTheDocument()
+
+    runtimeStore.setState({
+      byConversationId: new Map([
+        [
+          7,
+          {
+            sessionStats: {
+              total_usage: usage(),
+              total_tokens: 0,
+              total_duration_ms: 0,
+              context_window_used_tokens: 0,
+              context_window_max_tokens: 0,
+              context_window_usage_percent: 0,
+            } as SessionStats,
+          },
+        ],
+      ]),
+    })
+    rerender(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <SessionContextUsage conversationId={7} connectionId={null} />
+      </NextIntlClientProvider>
+    )
+    expect(screen.queryByRole("button")).not.toBeInTheDocument()
+  })
+
+  it("never conflates cumulative token totals with context-window occupancy", async () => {
+    runtimeStore.setState({
+      byConversationId: new Map([
+        [
+          301,
+          {
+            sessionStats: {
+              total_usage: usage({ input_tokens: 5_000, output_tokens: 500 }),
+              total_tokens: 5_500,
+              total_duration_ms: 0,
+            } as SessionStats,
+          },
+        ],
+      ]),
+    })
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <SessionContextUsage conversationId={301} connectionId={null} />
+      </NextIntlClientProvider>
+    )
+    const button = screen.getByRole("button")
+    expect(button.getAttribute("title")).toContain(copy.tokenUsage)
+    expect(button.getAttribute("title")).not.toContain(copy.contextWindow)
+    expect(button.textContent).not.toContain("%")
+    await openPopover()
+    expect(screen.getByText(copy.tokenUsage)).toBeInTheDocument()
+    expect(screen.queryByText(copy.contextWindow)).not.toBeInTheDocument()
+  })
+
+  it("opens its popover with live usage and loaded detail turns without crashing", async () => {
+    live.state.connections = new Map([
+      [
+        "child-pop",
+        { usage: { used: 40_000, size: 200_000 }, liveMessage: null },
+      ],
+    ])
+    runtimeStore.setState({
+      byConversationId: new Map([
+        [
+          401,
+          {
+            dbConversationId: 401,
+            sessionStats: {
+              total_usage: usage({ input_tokens: 1_500, output_tokens: 300 }),
+              total_tokens: 1_800,
+              total_duration_ms: 3_000,
+              context_window_used_tokens: 20_000,
+              context_window_max_tokens: 200_000,
+              context_window_usage_percent: 10,
+            } as SessionStats,
+            localTurns: [
+              {
+                id: "p-1",
+                role: "assistant",
+                blocks: [],
+                timestamp: "2026-12-17T00:00:01.000Z",
+                duration_ms: 3_000,
+                model: "claude-sonnet-4-5",
+                usage: usage({ input_tokens: 1_500, output_tokens: 300 }),
+              },
+            ],
+          },
+        ],
+      ]),
+    })
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <SessionContextUsage conversationId={401} connectionId="child-pop" />
+      </NextIntlClientProvider>
+    )
+    expect(screen.getByRole("button").textContent).toBe("20.0%")
+    await openPopover()
+    expect(screen.getByText(copy.turnSummary)).toBeInTheDocument()
+    expect(valueFor(copy.usedMax)).toBe("40K / 200K")
   })
 })

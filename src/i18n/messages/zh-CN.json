@@ -2598,7 +2598,11 @@
       "backToParent": "返回上一级",
       "openInTab": "作为标签页打开",
       "close": "关闭子智能体",
-      "nativeTitle": "子智能体会话"
+      "nativeTitle": "子智能体会话",
+      "stop": "停止",
+      "stopping": "正在停止…",
+      "stopFailed": "无法停止子智能体，它可能已经结束。",
+      "awaitingUser": "等待用户"
     },
     "conversationCard": {
       "untitledConversation": "未命名会话",

@@ -78,7 +78,10 @@ vi.mock("@/stores/app-workspace-store", () => {
   const useAppWorkspaceStore = (
     selector: (s: ReturnType<typeof state>) => unknown
   ) => selector(state())
-  Object.assign(useAppWorkspaceStore, { getState: state })
+  Object.assign(useAppWorkspaceStore, {
+    getState: state,
+    subscribe: () => () => {},
+  })
   return { useAppWorkspaceStore }
 })
 

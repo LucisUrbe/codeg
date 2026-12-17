@@ -32,6 +32,7 @@ import {
   DelegationIdentityAvatar,
   DelegationIdentityName,
 } from "@/components/message/delegation-identity"
+import { ChildSessionTelemetryControls } from "@/components/message/child-session-telemetry"
 import { LiveTranscriptView } from "@/components/message/live-transcript-view"
 import {
   Drawer,
@@ -42,6 +43,7 @@ import {
 } from "@/components/ui/drawer"
 import type { DelegationIdentity } from "@/hooks/use-delegation-card-model"
 import { useHistoryBackDismiss } from "@/hooks/use-history-back-dismiss"
+import type { DelegationCardStatus } from "@/lib/delegation-card"
 
 interface Props {
   open: boolean
@@ -57,6 +59,10 @@ interface Props {
    * live stream (the agent CLI writes its JSONL asynchronously).
    */
   kickoffTask?: string | null
+  /** Known status from the opening card/persisted row; terminal states hide
+   *  the targeted stop control and render as the verified status word. */
+  status?: DelegationCardStatus | null
+  errorCode?: string
   /** Drawn at the header's end, before the close button (a way out of the
    *  drawer, such as opening the conversation as a tab). */
   headerActions?: ReactNode
@@ -69,6 +75,8 @@ export function SubAgentSessionDialog({
   childConnectionId,
   identity,
   kickoffTask,
+  status = null,
+  errorCode,
   headerActions,
 }: Props) {
   const t = useTranslations("Folder.chat.delegation")
@@ -100,7 +108,17 @@ export function SubAgentSessionDialog({
                 identity={identity}
                 className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground"
               />
-              {headerActions}
+              <div className="flex min-w-0 shrink items-center gap-2">
+                <ChildSessionTelemetryControls
+                  conversationId={childConversationId}
+                  connectionId={childConnectionId}
+                  agentType={identity.agentType}
+                  status={status}
+                  errorCode={errorCode}
+                  showStatus
+                />
+                {headerActions}
+              </div>
             </div>
             <LiveTranscriptView
               conversationId={childConversationId}

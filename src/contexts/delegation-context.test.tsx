@@ -7,6 +7,10 @@ import {
   DelegationProvider,
   useDelegation,
 } from "@/contexts/delegation-context"
+import {
+  getChildTelemetry,
+  resetChildTelemetryCache,
+} from "@/lib/child-telemetry-cache"
 import type { EventEnvelope } from "@/lib/types"
 
 // Capture the envelope handler the provider registers via `useAcpEvent` so
@@ -21,6 +25,11 @@ let capturedHandler: CapturedHandler | null = null
 
 const mockAttach = vi.fn()
 const mockDetach = vi.fn()
+const connectionStoreCtl = vi.hoisted(() => ({
+  store: null as null | {
+    getConnection: (id: string) => unknown
+  },
+}))
 
 vi.mock("@/contexts/acp-connections-context", () => ({
   useAcpActions: () => ({
@@ -30,6 +39,7 @@ vi.mock("@/contexts/acp-connections-context", () => ({
   useAcpEvent: (handler: CapturedHandler) => {
     capturedHandler = handler
   },
+  useOptionalConnectionStore: () => connectionStoreCtl.store,
 }))
 
 /** Render-side probe that exposes the binding lookup as text so tests can
@@ -101,6 +111,8 @@ describe("DelegationProvider", () => {
     capturedHandler = null
     mockAttach.mockReset()
     mockDetach.mockReset()
+    connectionStoreCtl.store = null
+    resetChildTelemetryCache()
   })
 
   afterEach(() => {
@@ -403,6 +415,64 @@ describe("DelegationProvider", () => {
   // names a child that is already mid-turn — maybe parked on a permission it
   // raised before this client attached, which on the desktop firehose nothing
   // else would ever deliver (#973) — so that attach hydrates.
+  it("retains the child's last-known model and usage right before detach", async () => {
+    renderProvider()
+    await awaitHandlerCaptured()
+    let usage = { used: 10_000, size: 200_000 }
+    connectionStoreCtl.store = {
+      getConnection: (id: string) =>
+        id === "c1"
+          ? {
+              configOptions: [
+                {
+                  id: "model",
+                  name: "Model",
+                  kind: {
+                    type: "select",
+                    current_value: "gpt-5",
+                    options: [{ value: "gpt-5", name: "GPT-5" }],
+                    groups: [],
+                  },
+                },
+              ],
+              usage,
+            }
+          : undefined,
+    }
+    dispatch({
+      type: "delegation_started",
+      parent_connection_id: "p1",
+      parent_tool_use_id: "pt-1",
+      child_connection_id: "c1",
+      child_conversation_id: 99,
+      agent_type: "codex",
+    } as unknown as EventEnvelope)
+
+    vi.useFakeTimers()
+    dispatch({
+      type: "delegation_completed",
+      parent_connection_id: "p1",
+      parent_tool_use_id: "pt-1",
+      child_connection_id: "c1",
+      child_conversation_id: 99,
+      agent_type: "codex",
+      result: { kind: "ok", duration_ms: 100 },
+    } as unknown as EventEnvelope)
+    // A final usage update lands during the grace window; the snapshot taken
+    // right before teardown must carry it.
+    usage = { used: 50_000, size: 200_000 }
+    act(() => {
+      vi.advanceTimersByTime(2_000)
+    })
+    expect(mockDetach).toHaveBeenCalledWith("c1")
+    expect(
+      getChildTelemetry({ conversationId: 99, connectionId: "c1" })
+    ).toEqual({
+      model: "GPT-5",
+      usage: { used: 50_000, size: 200_000 },
+    })
+  })
+
   it("hydrates a child re-seeded from a snapshot, and only that one", async () => {
     renderProvider()
     await awaitHandlerCaptured()

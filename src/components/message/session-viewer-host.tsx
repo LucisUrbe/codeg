@@ -138,6 +138,8 @@ export function SessionViewerHost({
           agentType={request.agentType}
           subagentType={request.subagentType}
           description={request.description}
+          model={request.model}
+          contextUsagePct={request.contextUsagePct}
           live={request.live}
         />
       )}
@@ -190,8 +192,14 @@ function DelegationViewer({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const { identity, task, childConversationId, childConnectionId } =
-    useDelegationCardModel(source)
+  const {
+    identity,
+    task,
+    status,
+    errorCode,
+    childConversationId,
+    childConnectionId,
+  } = useDelegationCardModel(source)
 
   if (childConversationId == null) return null
 
@@ -203,6 +211,8 @@ function DelegationViewer({
       childConnectionId={childConnectionId}
       identity={identity}
       kickoffTask={task}
+      status={status}
+      errorCode={errorCode}
     />
   )
 }
@@ -219,14 +229,15 @@ function DbChildViewer({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const { identity, childConnectionId, kickoffTask } = useDbChildViewerModel({
-    conversationId: request.conversationId,
-    parentToolUseId: request.parentToolUseId,
-    agentType: request.agentType,
-    assistantId: request.assistantId,
-    assistantName: request.assistantName,
-    botUid: request.botUid,
-  })
+  const { identity, childConnectionId, kickoffTask, binding } =
+    useDbChildViewerModel({
+      conversationId: request.conversationId,
+      parentToolUseId: request.parentToolUseId,
+      agentType: request.agentType,
+      assistantId: request.assistantId,
+      assistantName: request.assistantName,
+      botUid: request.botUid,
+    })
   return (
     <SubAgentSessionDialog
       open={open}
@@ -235,6 +246,8 @@ function DbChildViewer({
       childConnectionId={childConnectionId}
       identity={identity}
       kickoffTask={kickoffTask}
+      status={binding?.status ?? null}
+      errorCode={binding?.errorCode}
     />
   )
 }

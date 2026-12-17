@@ -2598,7 +2598,11 @@
       "backToParent": "العودة إلى الأصل",
       "openInTab": "فتح في علامة تبويب",
       "close": "إغلاق الوكيل الفرعي",
-      "nativeTitle": "جلسة الوكيل الفرعي"
+      "nativeTitle": "جلسة الوكيل الفرعي",
+      "stop": "إيقاف",
+      "stopping": "جارٍ الإيقاف…",
+      "stopFailed": "تعذّر إيقاف الوكيل الفرعي. ربما انتهى بالفعل.",
+      "awaitingUser": "في انتظار المستخدم"
     },
     "conversationCard": {
       "untitledConversation": "محادثة بدون عنوان",

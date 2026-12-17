@@ -916,6 +916,15 @@ describe("SubAgentsSection", () => {
     expect(screen.getByText("sub-71")).toBeInTheDocument()
   })
 
+  it("shows a verified persisted model on a DB child row without fetching", () => {
+    useSubsessionTreeStore.setState({
+      childrenByParent: new Map([[PARENT, [child(74, { model: "gpt-5" })]]]),
+    })
+    renderSubAgents()
+    expect(listChildConversationsMock).not.toHaveBeenCalled()
+    expect(screen.getByText("gpt-5")).toBeInTheDocument()
+  })
+
   it("shows loading and a retryable error state", async () => {
     let reject!: (e: Error) => void
     listChildConversationsMock.mockImplementationOnce(

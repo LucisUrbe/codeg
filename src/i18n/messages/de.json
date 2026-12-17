@@ -2598,7 +2598,11 @@
       "backToParent": "Zurück zum übergeordneten",
       "openInTab": "In Tab öffnen",
       "close": "Unteragent schließen",
-      "nativeTitle": "Unteragenten-Sitzung"
+      "nativeTitle": "Unteragenten-Sitzung",
+      "stop": "Stoppen",
+      "stopping": "Wird gestoppt…",
+      "stopFailed": "Der Unteragent konnte nicht gestoppt werden. Er ist möglicherweise bereits beendet.",
+      "awaitingUser": "wartet auf den Benutzer"
     },
     "conversationCard": {
       "untitledConversation": "Unbenannte Konversation",

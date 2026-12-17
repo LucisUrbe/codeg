@@ -175,6 +175,8 @@ function sameAgentSession(
       a.agentType === b.agentType &&
       (a.subagentType ?? null) === (b.subagentType ?? null) &&
       (a.description ?? null) === (b.description ?? null) &&
+      (a.model ?? null) === (b.model ?? null) &&
+      (a.contextUsagePct ?? null) === (b.contextUsagePct ?? null) &&
       a.live === b.live)
   )
 }

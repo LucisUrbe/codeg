@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, type ReactNode } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { useTranslations } from "next-intl"
 import { ChevronLeft, ExternalLink, Loader2, X } from "lucide-react"
 
@@ -15,7 +15,15 @@ import {
   DelegationIdentityName,
 } from "@/components/message/delegation-identity"
 import { DelegationStatusWord } from "@/components/message/delegation-status-badge"
+import {
+  ChildSessionTelemetryControls,
+  NativeSessionTelemetryView,
+} from "@/components/message/child-session-telemetry"
 import { AgentSessionTranscriptView } from "@/components/message/subagent-session-dialog"
+import {
+  telemetryFromRequest,
+  type NativeSessionTelemetry,
+} from "@/lib/native-session-telemetry"
 import { LiveTranscriptView } from "@/components/message/live-transcript-view"
 import { SessionViewerHost } from "@/components/message/session-viewer-host"
 import {
@@ -120,6 +128,7 @@ function DockedHeader({
   leading,
   title,
   subtitle,
+  telemetry,
   status,
   openInTab,
   onOpenTab,
@@ -130,6 +139,7 @@ function DockedHeader({
   leading: ReactNode
   title: ReactNode
   subtitle?: ReactNode
+  telemetry?: ReactNode
   status?: ReactNode
   openInTab: boolean
   onOpenTab?: () => void
@@ -159,11 +169,12 @@ function DockedHeader({
           </div>
         ) : null}
       </div>
-      {/* P2 (telemetry & stop controls) extends this slot. */}
+      {/* P2: compact telemetry (model / status / usage / stop) plus actions. */}
       <div
         data-docked-header-slot="telemetry-stop"
-        className="flex shrink-0 items-center gap-1.5"
+        className="flex min-w-0 shrink items-center justify-end gap-1.5 whitespace-nowrap"
       >
+        {telemetry}
         {status}
         {openInTab && onOpenTab ? (
           <button
@@ -330,6 +341,15 @@ function DockedDelegationView({
           />
         }
         subtitle={task ? <span title={task}>{task}</span> : null}
+        telemetry={
+          <ChildSessionTelemetryControls
+            conversationId={childConversationId}
+            connectionId={childConnectionId}
+            agentType={identity.agentType}
+            status={status}
+            errorCode={errorCode}
+          />
+        }
         status={
           <span className="flex shrink-0 items-center text-2xs">
             <DelegationStatusWord status={status} errorCode={errorCode} />
@@ -432,6 +452,15 @@ function DockedDbChildView({
           />
         }
         subtitle={<span title={titleText}>{titleText}</span>}
+        telemetry={
+          <ChildSessionTelemetryControls
+            conversationId={entry.conversationId}
+            connectionId={childConnectionId}
+            agentType={identity.agentType ?? entry.agentType}
+            status={binding?.status ?? null}
+            errorCode={binding?.errorCode}
+          />
+        }
         status={status}
         openInTab={tabTarget != null}
         onOpenTab={tabTarget ? () => openChildInTab(tabTarget) : undefined}
@@ -468,6 +497,17 @@ function DockedAgentSessionView({
   const subtitle = [entry.subagentType, entry.description]
     .filter((v, i, arr) => v && (i === 0 || v !== arr[0]))
     .join(" · ")
+  const [detailTelemetry, setDetailTelemetry] =
+    useState<NativeSessionTelemetry | null>(null)
+  const requestTelemetry = useMemo(
+    () =>
+      telemetryFromRequest({
+        agentType: entry.agentType,
+        model: entry.model,
+        contextUsagePct: entry.contextUsagePct,
+      }),
+    [entry.agentType, entry.model, entry.contextUsagePct]
+  )
   return (
     <DockedPanelShell kind="agentSession">
       <DockedHeader
@@ -484,6 +524,14 @@ function DockedAgentSessionView({
             {getAgentLabel(entry.agentType)}
             {subtitle && subtitle !== title ? ` · ${subtitle}` : ""}
           </span>
+        }
+        telemetry={
+          <NativeSessionTelemetryView
+            model={detailTelemetry?.model ?? requestTelemetry.model}
+            contextPercent={
+              detailTelemetry?.contextPercent ?? requestTelemetry.contextPercent
+            }
+          />
         }
         status={
           entry.live ? (
@@ -505,6 +553,7 @@ function DockedAgentSessionView({
           description={entry.description}
           live={entry.live}
           active
+          onTelemetryChange={setDetailTelemetry}
         />
       </SessionViewerHost>
     </DockedPanelShell>

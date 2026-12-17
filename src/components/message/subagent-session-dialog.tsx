@@ -31,8 +31,14 @@ import { useTranslations } from "next-intl"
 import { Loader2 } from "lucide-react"
 
 import { AgentIcon } from "@/components/agent-icon"
+import { NativeSessionTelemetryView } from "@/components/message/child-session-telemetry"
 import { ContentPartsRenderer } from "@/components/message/content-parts-renderer"
 import { DelegationStatusIndexProvider } from "@/components/message/delegation-status-index-context"
+import {
+  telemetryFromConversationDetail,
+  telemetryFromRequest,
+  type NativeSessionTelemetry,
+} from "@/lib/native-session-telemetry"
 import { useHistoryBackDismiss } from "@/hooks/use-history-back-dismiss"
 import {
   Drawer,
@@ -112,6 +118,8 @@ export interface AgentSessionTranscriptViewProps {
   live?: boolean
   /** Gate reads/polling while hidden; defaults true. */
   active?: boolean
+  /** Reports verified read-only telemetry parsed from the loaded detail. */
+  onTelemetryChange?: (telemetry: NativeSessionTelemetry) => void
 }
 
 export function AgentSessionTranscriptView({
@@ -119,6 +127,7 @@ export function AgentSessionTranscriptView({
   agentType,
   live = false,
   active = true,
+  onTelemetryChange,
 }: AgentSessionTranscriptViewProps) {
   const t = useTranslations("Folder.chat.contentParts")
   const sharedT = useTranslations("Folder.chat.shared")
@@ -136,6 +145,10 @@ export function AgentSessionTranscriptView({
   // has been superseded drops its result instead of applying it.
   const inFlightRef = useRef(false)
   const seqRef = useRef(0)
+  const onTelemetryRef = useRef(onTelemetryChange)
+  useEffect(() => {
+    onTelemetryRef.current = onTelemetryChange
+  }, [onTelemetryChange])
 
   useEffect(() => {
     mountedRef.current = true
@@ -154,6 +167,9 @@ export function AgentSessionTranscriptView({
       try {
         const detail = await getConversation(agentType, sessionId)
         if (!mountedRef.current || seq !== seqRef.current) return
+        onTelemetryRef.current?.(
+          telemetryFromConversationDetail(detail, agentType)
+        )
         setMessages(
           adaptMessageTurns(
             detail.turns,
@@ -265,6 +281,8 @@ interface Props {
   agentType: AgentType
   subagentType?: string | null
   description?: string | null
+  model?: string | null
+  contextUsagePct?: number | null
   live?: boolean
 }
 
@@ -275,14 +293,22 @@ export function SubagentSessionDialog({
   agentType,
   subagentType,
   description,
+  model = null,
+  contextUsagePct = null,
   live = false,
 }: Props) {
   const t = useTranslations("Folder.chat.contentParts")
   // The dialog is a state toggle, not a route: without a history entry behind
   // it, the back gesture unloads the whole page instead of closing the dialog.
   useHistoryBackDismiss(open, () => onOpenChange(false))
+  const [detailTelemetry, setDetailTelemetry] =
+    useState<NativeSessionTelemetry | null>(null)
 
   const subtitle = [subagentType, description].filter(Boolean).join(" · ")
+  const requestTelemetry = useMemo(
+    () => telemetryFromRequest({ agentType, model, contextUsagePct }),
+    [agentType, model, contextUsagePct]
+  )
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange} swipeDirection="right">
@@ -297,7 +323,7 @@ export function SubagentSessionDialog({
 
         <header className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-3 pr-12">
           <AgentIcon agentType={agentType} className="size-4 shrink-0" />
-          <div className="flex min-w-0 flex-col">
+          <div className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-sm font-medium">
               {t("agentSessionTitle")}
             </span>
@@ -307,10 +333,16 @@ export function SubagentSessionDialog({
               </span>
             ) : null}
           </div>
+          <NativeSessionTelemetryView
+            model={detailTelemetry?.model ?? requestTelemetry.model}
+            contextPercent={
+              detailTelemetry?.contextPercent ?? requestTelemetry.contextPercent
+            }
+          />
           {live ? (
             <Loader2
               aria-hidden
-              className="ml-auto size-3.5 shrink-0 animate-spin text-muted-foreground"
+              className="size-3.5 shrink-0 animate-spin text-muted-foreground"
             />
           ) : null}
         </header>
@@ -322,6 +354,7 @@ export function SubagentSessionDialog({
           description={description}
           live={live}
           active={open}
+          onTelemetryChange={setDetailTelemetry}
         />
       </DrawerContent>
     </Drawer>

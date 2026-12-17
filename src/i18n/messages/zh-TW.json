@@ -2598,7 +2598,11 @@
       "backToParent": "返回上一層",
       "openInTab": "作為分頁開啟",
       "close": "關閉子智慧體",
-      "nativeTitle": "子智慧體會話"
+      "nativeTitle": "子智慧體會話",
+      "stop": "停止",
+      "stopping": "正在停止…",
+      "stopFailed": "無法停止子智慧體，它可能已經結束。",
+      "awaitingUser": "等待使用者"
     },
     "conversationCard": {
       "untitledConversation": "未命名會話",

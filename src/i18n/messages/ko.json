@@ -2598,7 +2598,11 @@
       "backToParent": "상위로 돌아가기",
       "openInTab": "탭에서 열기",
       "close": "서브 에이전트 닫기",
-      "nativeTitle": "서브 에이전트 세션"
+      "nativeTitle": "서브 에이전트 세션",
+      "stop": "중지",
+      "stopping": "중지 중…",
+      "stopFailed": "서브 에이전트를 중지하지 못했습니다. 이미 종료되었을 수 있습니다.",
+      "awaitingUser": "사용자 응답 대기 중"
     },
     "conversationCard": {
       "untitledConversation": "제목 없는 대화",
