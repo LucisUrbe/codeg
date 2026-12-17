@@ -1176,6 +1176,7 @@
       "permissionModeTurboHint": "`agy acp --dangerously-skip-permissions`로 세션을 시작합니다. 확인 없이 모든 도구 권한 요청을 자동 승인합니다(명시적 deny 규칙과 시스템 차단 목록은 유지). 새 세션부터 적용됩니다.",
       "sandboxLabel": "터미널 샌드박스",
       "sandboxHint": "`agy acp --sandbox`로 실행합니다. 에이전트가 실행하는 터미널 명령에 CLI 샌드박스 제한이 적용됩니다. 새 세션부터 적용됩니다.",
+      "sandboxDisabledByTurboHint": "Turbo 모드가 활성화된 동안 터미널 샌드박스가 자동으로 비활성화됩니다(`--sandbox` 생략).",
       "telemetryTitle": "원격 분석 끄기",
       "telemetryHint": "`agy acp --disable-telemetry`로 실행하여 CLI가 사용 원격 분석을 보내지 않습니다. 새 세션부터 적용됩니다.",
       "headless": {

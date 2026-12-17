@@ -1313,4 +1313,32 @@ describe("AntigravityConfigPanel", () => {
       )
     })
   })
+
+  describe("turbo permission mode and sandbox interaction", () => {
+    it("disables and visually clears the sandbox switch with a hint when Turbo is active", () => {
+      renderPanel({
+        env: {
+          AGY_AUTH_METHOD: "oauth-personal",
+          AGY_DANGEROUSLY_SKIP_PERMISSIONS: "1",
+          AGY_SANDBOX: "1",
+        },
+      })
+
+      const sandboxSwitch = screen.getByRole("switch", {
+        name: m.sandboxLabel,
+      })
+      expect(sandboxSwitch).toBeDisabled()
+      expect(sandboxSwitch).toHaveAttribute("aria-checked", "false")
+      expect(screen.getByText(m.sandboxDisabledByTurboHint)).toBeInTheDocument()
+
+      // Switching back to default restores the user's saved sandbox preference.
+      fireEvent.click(screen.getByLabelText(m.permissionModeLabel))
+      fireEvent.click(
+        screen.getByRole("option", { name: m.permissionModeDefault })
+      )
+      expect(sandboxSwitch).toBeEnabled()
+      expect(sandboxSwitch).toHaveAttribute("aria-checked", "true")
+      expect(screen.getByText(m.sandboxHint)).toBeInTheDocument()
+    })
+  })
 })

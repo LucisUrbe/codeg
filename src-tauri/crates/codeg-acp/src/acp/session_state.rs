@@ -502,6 +502,11 @@ pub struct SessionState {
     ///
     /// 仅后端内部使用，不序列化。
     pub antigravity_auth_method: Option<&'static str>,
+    /// Antigravity only: whether the running `agy acp` process was launched in
+    /// Turbo mode (`--dangerously-skip-permissions`, without `--sandbox`).
+    ///
+    /// Backend-internal — not serialized, not carried on `to_snapshot()`.
+    pub antigravity_turbo_active: bool,
     /// The usage-limits report this Claude or Codex session's own rate-limit
     /// figures go to, and the login it started on
     /// (`usage_limits::claude_binding` / `codex_binding`). Set shortly after
@@ -643,6 +648,11 @@ pub struct SessionState {
     /// connection). Lives only on the in-memory `SessionState`; not
     /// transmitted on the wire (`LiveSessionSnapshot` doesn't include it).
     pub session_started_tx: Option<tokio::sync::oneshot::Sender<()>>,
+    /// Single-fire signal used by in-place respawns (e.g. Antigravity Turbo
+    /// mode switches) to wait until the respawned process has finished
+    /// establishing selectors (`SelectorsReady`) or failed terminally.
+    /// Backend-internal — not serialized.
+    pub respawn_ready_tx: Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
 
     // 事件锚点
     pub event_seq: u64,
@@ -1113,6 +1123,7 @@ impl SessionState {
             env_pinned_config_option_ids: Vec::new(),
             trae_pat_sign_in: false,
             antigravity_auth_method: None,
+            antigravity_turbo_active: false,
             usage_limits_binding: None,
             pi_enabled_model_patterns: None,
             prompt_capabilities: None,
@@ -1138,6 +1149,7 @@ impl SessionState {
             selection_finalized: false,
             last_error: None,
             session_started_tx: None,
+            respawn_ready_tx: None,
             event_seq: 0,
             last_activity_at: Utc::now(),
             event_stream: Arc::new(ConnectionEventStream::new()),
@@ -1229,6 +1241,16 @@ impl SessionState {
     pub fn install_session_started_signal(&mut self) -> tokio::sync::oneshot::Receiver<()> {
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.session_started_tx = Some(tx);
+        rx
+    }
+
+    /// Install a one-shot signal that fires once `SelectorsReady` applies (or
+    /// the respawn fails terminally with `Error` / `Disconnected`).
+    pub fn install_respawn_ready_signal(
+        &mut self,
+    ) -> tokio::sync::oneshot::Receiver<Result<(), String>> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.respawn_ready_tx = Some(tx);
         rx
     }
 
@@ -1472,6 +1494,14 @@ impl SessionState {
                 ) {
                     // Remote Control ran in the agent CLI, which is gone.
                     self.remote_control = None;
+                    if let Some(tx) = self.respawn_ready_tx.take() {
+                        let msg = self
+                            .last_error
+                            .as_ref()
+                            .map(|e| e.message.clone())
+                            .unwrap_or_else(|| "agent process exited unexpectedly".to_string());
+                        let _ = tx.send(Err(msg));
+                    }
                 }
                 self.status = status.clone();
             }
@@ -1987,11 +2017,15 @@ impl SessionState {
                 // already done — the event fires only once per connection.
                 self.selectors_ready = true;
                 self.selectors_settling = false;
+                if let Some(tx) = self.respawn_ready_tx.take() {
+                    let _ = tx.send(Ok(()));
+                }
             }
             AcpEvent::Error {
                 message,
                 code,
                 details,
+                terminal,
                 ..
             } => {
                 // Capture so post-mortem readers (probe path, debug
@@ -2004,6 +2038,11 @@ impl SessionState {
                     code: code.clone(),
                     details: details.clone(),
                 });
+                if *terminal {
+                    if let Some(tx) = self.respawn_ready_tx.take() {
+                        let _ = tx.send(Err(message.clone()));
+                    }
+                }
             }
             AcpEvent::DelegationStarted {
                 parent_tool_use_id,

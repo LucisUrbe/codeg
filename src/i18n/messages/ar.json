@@ -1176,6 +1176,7 @@
       "permissionModeTurboHint": "يشغّل `agy acp --dangerously-skip-permissions`: يوافق تلقائيًا على جميع طلبات أذونات الأدوات دون مطالبة (تبقى قواعد deny الصريحة وقائمة الحظر للنظام سارية). يسري على الجلسات الجديدة.",
       "sandboxLabel": "بيئة معزولة للطرفية",
       "sandboxHint": "يشغّل `agy acp --sandbox`: تُنفَّذ أوامر الطرفية التي يشغّلها الوكيل ضمن قيود البيئة المعزولة في CLI. يسري على الجلسات الجديدة.",
+      "sandboxDisabledByTurboHint": "يُعطَّل تلقائيًا أثناء تفعيل وضع Turbo (يُستبعد الخيار `--sandbox`).",
       "telemetryTitle": "تعطيل القياس عن بُعد",
       "telemetryHint": "يشغّل `agy acp --disable-telemetry` فلا ترسل CLI أي بيانات قياس للاستخدام. يسري على الجلسات الجديدة.",
       "headless": {
