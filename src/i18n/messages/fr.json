@@ -6326,6 +6326,21 @@
       "label": "Créer des tâches à faire",
       "short": "Crée et gère des tâches de travail.",
       "hint": "Ajoute une carte au tableau des tâches depuis la conversation. Désactivé par défaut : écrit l'état de l'application."
+    },
+    "web": {
+      "label": "Rechercher sur le Web",
+      "short": "Recherche sur le Web et lit les pages.",
+      "hint": "Permet à un agent de rechercher sur le Web via les fournisseurs configurés et de récupérer des pages à lire. Désactivé par défaut. Les fournisseurs utilisés se configurent dans les paramètres de Recherche Web ci-dessous."
+    },
+    "notify": {
+      "label": "Envoyer des notifications",
+      "short": "Vous envoie une notification quand quelque chose requiert votre attention.",
+      "hint": "Permet à un agent de vous envoyer une notification de bureau ou dans l'application avec un titre et un corps. Désactivé par défaut."
+    },
+    "memory": {
+      "label": "Se souvenir entre les sessions",
+      "short": "Lit et écrit des notes persistantes.",
+      "hint": "Permet à un agent de lister, lire, écrire, supprimer et rechercher des fichiers de mémoire persistants globaux et de projet. Désactivé par défaut."
     }
   },
   "DesktopNotificationSettings": {
@@ -15114,6 +15129,52 @@
         "usage": "Tapez /codeg-extension-authoring suivi de ce que l'extension doit faire, par exemple /codeg-extension-authoring un élément de la barre d'état qui compte les commandes bloquées aujourd'hui. Dans Codex, utilisez $codeg-extension-authoring. L'agent vérifie son travail avec codeg-cli extension validate et le charge avec codeg-cli extension dev, qui demande que l'Accès en ligne de commande soit activé. Un agent dispose de la compétence dans les conversations commencées après son activation.",
         "nameTaken": "Une compétence à vous nommée codeg-extension-authoring bloque. Renommez-la dans Compétences › Gérées par Codeg pour utiliser celle qui est intégrée."
       }
+    },
+    "W1": {}
+  },
+  "WebSearchSettings": {
+    "title": "Recherche Web",
+    "description": "Configurez les fournisseurs que les agents utilisent pour rechercher sur le Web et le basculement lorsqu'un fournisseur atteint une limite.",
+    "loadFailed": "Échec du chargement : {detail}",
+    "saveFailed": "Impossible d'enregistrer les paramètres de recherche Web",
+    "saved": "Paramètres de recherche Web enregistrés",
+    "mode": {
+      "label": "Mode de recherche",
+      "default": "Par défaut",
+      "any": "N'importe quel fournisseur",
+      "off": "Désactivé",
+      "defaultDescription": "Utiliser toujours le fournisseur par défaut.",
+      "anyDescription": "Passe à un autre fournisseur lorsque l'un atteint une limite de débit.",
+      "offDescription": "Désactive la recherche Web. Les agents ne peuvent pas rechercher sur le Web."
+    },
+    "provider": {
+      "keyless": "Aucune clé requise",
+      "keySet": "Clé API définie",
+      "defaultBadge": "Par défaut",
+      "makeDefault": "Définir par défaut",
+      "useAsDefault": "Utiliser {name} par défaut",
+      "enable": "Activer {name}",
+      "configure": "Configurer {name}",
+      "apiKeyLabel": "Clé API",
+      "apiKeyPlaceholder": "Clé API facultative pour un quota plus élevé — laisser vide pour conserver la clé existante",
+      "clearKey": "Effacer la clé",
+      "save": "Enregistrer",
+      "test": "Tester",
+      "testing": "Test…",
+      "testOk": "Test réussi : {count} résultats",
+      "testFailed": "Échec du test",
+      "saved": "Paramètres du fournisseur enregistrés",
+      "saveFailed": "Impossible d'enregistrer les paramètres du fournisseur"
+    },
+    "searxng": {
+      "title": "SearXNG (auto-hébergé)",
+      "description": "Utilisez votre propre instance SearXNG comme fournisseur de recherche.",
+      "baseUrlLabel": "URL de base",
+      "baseUrlPlaceholder": "https://searx.example.com",
+      "enable": "Activer SearXNG",
+      "save": "Enregistrer",
+      "test": "Tester",
+      "testing": "Test…"
     }
   }
 }

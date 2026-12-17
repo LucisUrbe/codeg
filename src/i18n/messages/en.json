@@ -6326,6 +6326,21 @@
       "label": "Create to-do tasks",
       "short": "Create and manage work tasks.",
       "hint": "Queue a card on the to-do board from the conversation. Off by default — it writes app state."
+    },
+    "web": {
+      "label": "Search the web",
+      "short": "Search the web and read pages.",
+      "hint": "Lets an agent search the web through your configured search providers and fetch pages for reading. Off by default. Which providers are used is configured in Web search settings below."
+    },
+    "notify": {
+      "label": "Send notifications",
+      "short": "Send you a notification when something needs attention.",
+      "hint": "Lets an agent send you a desktop or in-app notification with a title and body. Off by default."
+    },
+    "memory": {
+      "label": "Remember across sessions",
+      "short": "Read and write persistent memory notes.",
+      "hint": "Lets an agent list, read, write, delete and search persistent global and project memory files. Off by default."
     }
   },
   "DesktopNotificationSettings": {
@@ -15114,6 +15129,52 @@
         "usage": "Type /codeg-extension-authoring followed by what the extension should do, for example /codeg-extension-authoring a status bar item that counts today's blocked commands. In Codex, use $codeg-extension-authoring. The agent checks its work with codeg-cli extension validate and loads it with codeg-cli extension dev, which needs Command-line access on. An agent gets the skill in conversations started after you enable it.",
         "nameTaken": "A skill of yours named codeg-extension-authoring is in the way. Rename it in Skills › Codeg-managed to use the built-in one."
       }
+    },
+    "W1": {}
+  },
+  "WebSearchSettings": {
+    "title": "Web search",
+    "description": "Configure the providers agents use to search the web, and how they fail over when one hits a limit.",
+    "loadFailed": "Failed to load: {detail}",
+    "saveFailed": "Failed to save web search settings",
+    "saved": "Web search settings saved",
+    "mode": {
+      "label": "Search mode",
+      "default": "Default",
+      "any": "Any provider",
+      "off": "Off",
+      "defaultDescription": "Always use the default provider.",
+      "anyDescription": "Switches to another provider when one hits a rate limit.",
+      "offDescription": "Turn web search off. Agents cannot search the web."
+    },
+    "provider": {
+      "keyless": "No key required",
+      "keySet": "API key set",
+      "defaultBadge": "Default",
+      "makeDefault": "Make default",
+      "useAsDefault": "Use {name} as default",
+      "enable": "Enable {name}",
+      "configure": "Configure {name}",
+      "apiKeyLabel": "API key",
+      "apiKeyPlaceholder": "Optional API key for higher quota — leave blank to keep the existing key",
+      "clearKey": "Clear key",
+      "save": "Save",
+      "test": "Test",
+      "testing": "Testing…",
+      "testOk": "Test passed: {count} results",
+      "testFailed": "Test failed",
+      "saved": "Provider settings saved",
+      "saveFailed": "Failed to save provider settings"
+    },
+    "searxng": {
+      "title": "SearXNG (self-hosted)",
+      "description": "Use your own SearXNG instance as a search provider.",
+      "baseUrlLabel": "Base URL",
+      "baseUrlPlaceholder": "https://searx.example.com",
+      "enable": "Enable SearXNG",
+      "save": "Save",
+      "test": "Test",
+      "testing": "Testing…"
     }
   }
 }

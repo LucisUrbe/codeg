@@ -1,4 +1,6 @@
 import {
+  Bell,
+  Brain,
   Bubbles,
   CalendarClock,
   Code2,
@@ -8,6 +10,7 @@ import {
   MessageSquare,
   MessageSquarePlus,
   Monitor,
+  Search,
   type LucideIcon,
 } from "lucide-react"
 
@@ -45,6 +48,9 @@ type AgentToolCopy =
   | "computer"
   | "automations"
   | "taskboard"
+  | "web"
+  | "notify"
+  | "memory"
 
 /** Spelled as a union of literal keys rather than `string`, because that is
  *  what `useTranslations` checks against: a widened `string` compiles here
@@ -132,6 +138,24 @@ export const AGENT_TOOL_GROUPS: Record<
     short: "taskboard.short",
     hint: "taskboard.hint",
     icon: ListTodo,
+  },
+  web: {
+    label: "web.label",
+    short: "web.short",
+    hint: "web.hint",
+    icon: Search,
+  },
+  notify: {
+    label: "notify.label",
+    short: "notify.short",
+    hint: "notify.hint",
+    icon: Bell,
+  },
+  memory: {
+    label: "memory.label",
+    short: "memory.short",
+    hint: "memory.hint",
+    icon: Brain,
   },
 }
 

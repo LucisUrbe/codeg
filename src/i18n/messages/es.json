@@ -6326,6 +6326,21 @@
       "label": "Crear tareas pendientes",
       "short": "Crea y gestiona tareas de trabajo.",
       "hint": "Añade una tarjeta al tablero de pendientes desde la conversación. Desactivado por defecto: escribe estado de la aplicación."
+    },
+    "web": {
+      "label": "Buscar en la web",
+      "short": "Busca en la web y lee páginas.",
+      "hint": "Permite que un agente busque en la web mediante los proveedores de búsqueda configurados y obtenga páginas para leerlas. Desactivado por defecto. Los proveedores usados se configuran en los ajustes de Búsqueda web de abajo."
+    },
+    "notify": {
+      "label": "Enviar notificaciones",
+      "short": "Te envía una notificación cuando algo requiere atención.",
+      "hint": "Permite que un agente te envíe una notificación de escritorio o dentro de la app con título y cuerpo. Desactivado por defecto."
+    },
+    "memory": {
+      "label": "Recordar entre sesiones",
+      "short": "Lee y escribe notas persistentes.",
+      "hint": "Permite que un agente liste, lea, escriba, borre y busque archivos de memoria persistentes globales y del proyecto. Desactivado por defecto."
     }
   },
   "DesktopNotificationSettings": {
@@ -15114,6 +15129,52 @@
         "usage": "Escribe /codeg-extension-authoring seguido de lo que debe hacer la extensión, por ejemplo /codeg-extension-authoring un elemento de la barra de estado que cuente los comandos bloqueados hoy. En Codex, usa $codeg-extension-authoring. El agente comprueba su trabajo con codeg-cli extension validate y lo carga con codeg-cli extension dev, que necesita activado el Acceso por línea de comandos. Un agente tiene la habilidad en las conversaciones que empiecen después de activarla.",
         "nameTaken": "Una habilidad tuya llamada codeg-extension-authoring lo impide. Cámbiale el nombre en Habilidades › Gestionadas por Codeg para usar la integrada."
       }
+    },
+    "W1": {}
+  },
+  "WebSearchSettings": {
+    "title": "Búsqueda web",
+    "description": "Configura los proveedores que los agentes usan para buscar en la web y cómo se cambia cuando uno alcanza un límite.",
+    "loadFailed": "Error al cargar: {detail}",
+    "saveFailed": "No se pudo guardar la configuración de búsqueda web",
+    "saved": "Configuración de búsqueda web guardada",
+    "mode": {
+      "label": "Modo de búsqueda",
+      "default": "Predeterminado",
+      "any": "Cualquier proveedor",
+      "off": "Desactivado",
+      "defaultDescription": "Usar siempre el proveedor predeterminado.",
+      "anyDescription": "Cambia a otro proveedor cuando uno alcanza un límite de velocidad.",
+      "offDescription": "Desactiva la búsqueda web. Los agentes no pueden buscar en la web."
+    },
+    "provider": {
+      "keyless": "No requiere clave",
+      "keySet": "Clave API configurada",
+      "defaultBadge": "Predeterminado",
+      "makeDefault": "Hacer predeterminado",
+      "useAsDefault": "Usar {name} como predeterminado",
+      "enable": "Activar {name}",
+      "configure": "Configurar {name}",
+      "apiKeyLabel": "Clave API",
+      "apiKeyPlaceholder": "Clave API opcional para mayor cuota — déjala vacía para conservar la clave existente",
+      "clearKey": "Borrar clave",
+      "save": "Guardar",
+      "test": "Probar",
+      "testing": "Probando…",
+      "testOk": "Prueba superada: {count} resultados",
+      "testFailed": "Prueba fallida",
+      "saved": "Configuración del proveedor guardada",
+      "saveFailed": "No se pudo guardar la configuración del proveedor"
+    },
+    "searxng": {
+      "title": "SearXNG (autoalojado)",
+      "description": "Usa tu propia instancia de SearXNG como proveedor de búsqueda.",
+      "baseUrlLabel": "URL base",
+      "baseUrlPlaceholder": "https://searx.example.com",
+      "enable": "Activar SearXNG",
+      "save": "Guardar",
+      "test": "Probar",
+      "testing": "Probando…"
     }
   }
 }

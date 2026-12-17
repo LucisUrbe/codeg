@@ -6326,6 +6326,21 @@
       "label": "创建待办任务",
       "short": "创建和管理工作任务。",
       "hint": "从对话中往待办看板排一张任务卡。默认关闭——它会写入应用状态。"
+    },
+    "web": {
+      "label": "搜索网页",
+      "short": "搜索网页并读取页面内容。",
+      "hint": "允许智能体通过已配置的搜索提供商搜索网页，并抓取页面内容进行阅读。默认关闭。使用哪些提供商可在下方的网页搜索设置中配置。"
+    },
+    "notify": {
+      "label": "发送通知",
+      "short": "有事情需要你注意时发送通知。",
+      "hint": "允许智能体发送带标题和正文的桌面通知或应用内通知。默认关闭。"
+    },
+    "memory": {
+      "label": "跨会话记忆",
+      "short": "读写持久化记忆笔记。",
+      "hint": "允许智能体列出、读取、写入、删除和搜索持久化的全局与项目记忆文件。默认关闭。"
     }
   },
   "DesktopNotificationSettings": {
@@ -15114,6 +15129,52 @@
         "usage": "输入 /codeg-extension-authoring 加上扩展要做的事，例如 /codeg-extension-authoring 在状态栏显示今天拦截了几条命令；Codex 用 $codeg-extension-authoring。智能体会用 codeg-cli extension validate 检查，用 codeg-cli extension dev 加载，后者需要打开「命令行访问」。启用后新建的会话里才有这个技能。",
         "nameTaken": "你有一项名为 codeg-extension-authoring 的技能挡着。在 技能 › Codeg 管理的 中把它改名后，才能使用内置的这一项。"
       }
+    },
+    "W1": {}
+  },
+  "WebSearchSettings": {
+    "title": "网页搜索",
+    "description": "配置智能体搜索网页时使用的提供商，以及其中一个达到限制时的回退方式。",
+    "loadFailed": "加载失败：{detail}",
+    "saveFailed": "保存网页搜索设置失败",
+    "saved": "网页搜索设置已保存",
+    "mode": {
+      "label": "搜索模式",
+      "default": "默认",
+      "any": "任意提供商",
+      "off": "关闭",
+      "defaultDescription": "始终使用默认提供商进行搜索。",
+      "anyDescription": "某个提供商达到速率限制时切换到另一个。",
+      "offDescription": "关闭网页搜索，智能体将无法搜索网页。"
+    },
+    "provider": {
+      "keyless": "无需密钥即可使用",
+      "keySet": "已配密钥",
+      "defaultBadge": "默认",
+      "makeDefault": "设为默认",
+      "useAsDefault": "将 {name} 设为默认提供商",
+      "enable": "启用 {name}",
+      "configure": "配置 {name}",
+      "apiKeyLabel": "API 密钥",
+      "apiKeyPlaceholder": "可选 API 密钥以获得更高配额——留空则保留现有密钥",
+      "clearKey": "清除密钥",
+      "save": "保存",
+      "test": "测试",
+      "testing": "测试中…",
+      "testOk": "测试通过：返回 {count} 条结果",
+      "testFailed": "测试失败",
+      "saved": "提供商设置已保存",
+      "saveFailed": "保存提供商设置失败"
+    },
+    "searxng": {
+      "title": "SearXNG（自托管）",
+      "description": "使用你自己的 SearXNG 实例作为搜索提供商。",
+      "baseUrlLabel": "基础 URL",
+      "baseUrlPlaceholder": "https://searx.example.com",
+      "enable": "启用 SearXNG",
+      "save": "保存",
+      "test": "测试",
+      "testing": "测试中…"
     }
   }
 }

@@ -7449,6 +7449,112 @@ export async function setChatAuthoringSettings(
   return getTransport().call("set_chat_authoring_settings", { settings })
 }
 
+// ─── Utility tools settings ────────────────────────────────────────────────
+
+/** Mirror of Rust `UtilityToolsConfig` / `UtilityToolsSettings`. All three
+ *  switches default OFF; the user opts in explicitly. */
+export interface UtilityToolsSettings {
+  web_enabled: boolean
+  notify_enabled: boolean
+  memory_enabled: boolean
+}
+
+export async function getUtilityToolsSettings(): Promise<UtilityToolsSettings> {
+  return getTransport().call("get_utility_tools_settings")
+}
+
+export async function saveUtilityToolsSettings(
+  settings: UtilityToolsSettings
+): Promise<UtilityToolsSettings> {
+  return getTransport().call("save_utility_tools_settings", { settings })
+}
+
+// ─── Web search settings & provider testing ────────────────────────────────
+
+/** Mirrors Rust `WebSearchMode` (serde snake_case). */
+export type WebSearchMode = "default" | "any" | "off"
+
+/** Known web-search provider ids, in the order the settings UI shows them. */
+export type WebSearchProviderId =
+  | "exa"
+  | "firecrawl"
+  | "parallel"
+  | "tinyfish"
+  | "tavily"
+  | "searxng"
+
+/** Mirror of Rust `WebSearchProviderView`: the sanitized provider entry
+ *  returned to the settings UI (`has_api_key` instead of the raw secret). */
+export interface WebSearchProviderView {
+  id: WebSearchProviderId
+  name: string
+  enabled: boolean
+  has_api_key: boolean
+  base_url?: string | null
+  keyless: boolean
+  requires_base_url: boolean
+}
+
+/** Mirror of Rust `WebSearchSettingsView`. */
+export interface WebSearchSettingsView {
+  mode: WebSearchMode
+  default_provider: string
+  providers: Record<WebSearchProviderId, WebSearchProviderView>
+}
+
+/** Mirror of Rust `WebSearchProviderInput`. `api_key: null` (or omitted)
+ *  preserves the stored key, `""` clears it, a non-empty string replaces it. */
+export interface WebSearchProviderInput {
+  enabled: boolean
+  api_key?: string | null
+  base_url?: string | null
+}
+
+/** Mirror of Rust `SaveWebSearchSettingsRequest`. */
+export interface SaveWebSearchSettingsInput {
+  mode: WebSearchMode
+  default_provider: string
+  providers: Partial<Record<WebSearchProviderId, WebSearchProviderInput>>
+}
+
+/** Mirror of Rust `WebSearchResult`. */
+export interface WebSearchResultItem {
+  title?: string | null
+  url: string
+  snippet?: string | null
+  published?: string | null
+}
+
+/** Mirror of Rust `WebSearchOutcome`. `ok == false` is a soft result carrying
+ *  a `note` the UI can show inline. */
+export interface WebSearchOutcome {
+  ok: boolean
+  provider?: string | null
+  query?: string | null
+  results?: WebSearchResultItem[]
+  note?: string | null
+}
+
+export async function getWebSearchSettings(): Promise<WebSearchSettingsView> {
+  return getTransport().call("get_web_search_settings")
+}
+
+export async function saveWebSearchSettings(
+  settings: SaveWebSearchSettingsInput
+): Promise<WebSearchSettingsView> {
+  return getTransport().call("save_web_search_settings", { settings })
+}
+
+export async function testWebSearchProvider(
+  providerId: WebSearchProviderId,
+  query?: string
+): Promise<WebSearchOutcome> {
+  return getTransport().call("test_web_search_provider", {
+    provider_id: providerId,
+    query,
+  })
+}
+
 /** Live probe — opens a transient ACP connection to `agent_type`, reads what
  * it advertises (modes / config_options), and tears down. Used by the
  * delegation-settings UI so the option set on screen matches exactly what

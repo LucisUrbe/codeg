@@ -24,6 +24,79 @@ vi.mock("@/lib/api", () => ({
     work_tasks_enabled: false,
   })),
   setChatAuthoringSettings: vi.fn(async (v: unknown) => v),
+  getUtilityToolsSettings: vi.fn(async () => ({
+    web_enabled: false,
+    notify_enabled: false,
+    memory_enabled: false,
+  })),
+  saveUtilityToolsSettings: vi.fn(async (v: unknown) => v),
+  getWebSearchSettings: vi.fn(async () => ({
+    mode: "any",
+    default_provider: "exa",
+    providers: {
+      exa: {
+        id: "exa",
+        name: "Exa",
+        enabled: true,
+        has_api_key: false,
+        base_url: null,
+        keyless: true,
+        requires_base_url: false,
+      },
+      firecrawl: {
+        id: "firecrawl",
+        name: "Firecrawl",
+        enabled: true,
+        has_api_key: false,
+        base_url: null,
+        keyless: true,
+        requires_base_url: false,
+      },
+      parallel: {
+        id: "parallel",
+        name: "Parallel",
+        enabled: true,
+        has_api_key: false,
+        base_url: null,
+        keyless: true,
+        requires_base_url: false,
+      },
+      tinyfish: {
+        id: "tinyfish",
+        name: "TinyFish",
+        enabled: true,
+        has_api_key: false,
+        base_url: null,
+        keyless: true,
+        requires_base_url: false,
+      },
+      tavily: {
+        id: "tavily",
+        name: "Tavily",
+        enabled: true,
+        has_api_key: false,
+        base_url: null,
+        keyless: true,
+        requires_base_url: false,
+      },
+      searxng: {
+        id: "searxng",
+        name: "SearXNG",
+        enabled: false,
+        has_api_key: false,
+        base_url: null,
+        keyless: false,
+        requires_base_url: true,
+      },
+    },
+  })),
+  saveWebSearchSettings: vi.fn(async (v: unknown) => v),
+  testWebSearchProvider: vi.fn(async () => ({
+    ok: true,
+    provider: "exa",
+    query: "test",
+    results: [],
+  })),
 }))
 
 const openPage = vi.hoisted(() => vi.fn(async () => {}))
@@ -68,6 +141,7 @@ describe("CollaborationSettings", () => {
     for (const heading of [
       "Multi-Agent Collaboration",
       "In-conversation tools",
+      "Web search",
     ]) {
       expect(
         await screen.findByRole("heading", { name: heading })
@@ -82,6 +156,11 @@ describe("CollaborationSettings", () => {
     expect(screen.getByLabelText("Get session info")).toBeInTheDocument()
     expect(screen.getByLabelText("Create automations")).toBeInTheDocument()
     expect(screen.getByLabelText("Create to-do tasks")).toBeInTheDocument()
+    expect(screen.getByLabelText("Search the web")).toBeInTheDocument()
+    expect(screen.getByLabelText("Send notifications")).toBeInTheDocument()
+    expect(
+      screen.getByLabelText("Remember across sessions")
+    ).toBeInTheDocument()
   })
 
   it("points to the sidebar's assistants, where the assistants moved", async () => {

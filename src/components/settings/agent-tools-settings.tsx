@@ -47,6 +47,7 @@ import { subscribe } from "@/lib/platform"
 import {
   BROWSER_TOOLS_SETTINGS_CHANGED_EVENT,
   CHAT_AUTHORING_SETTINGS_CHANGED_EVENT,
+  UTILITY_TOOLS_SETTINGS_CHANGED_EVENT,
 } from "@/lib/types"
 import {
   getComputerToolsSettings,
@@ -62,6 +63,8 @@ import {
   getFeedbackSettings,
   getQuestionSettings,
   getSessionInfoSettings,
+  getUtilityToolsSettings,
+  saveUtilityToolsSettings,
   setBrowserToolsSettings,
   setChatAuthoringSettings,
   setFeedbackSettings,
@@ -69,6 +72,7 @@ import {
   setSessionInfoSettings,
   type BrowserToolsSettings,
   type ChatAuthoringSettings,
+  type UtilityToolsSettings,
 } from "@/lib/api"
 import { toErrorMessage } from "@/lib/app-error"
 import { primeFeedbackEnabled } from "@/hooks/use-feedback-enabled"
@@ -83,6 +87,9 @@ interface AgentToolValues {
   computer: boolean
   automations: boolean
   workTasks: boolean
+  web: boolean
+  notify: boolean
+  memory: boolean
 }
 
 /**
@@ -100,6 +107,9 @@ const DEFAULTS: AgentToolValues = {
   computer: false,
   automations: false,
   workTasks: false,
+  web: false,
+  notify: false,
+  memory: false,
 }
 
 /** The rows, in the order they read: what an agent may say to you, what it may
@@ -120,6 +130,9 @@ const TOOL_ROWS = [
   { key: "computer", slug: "computer", id: "agent-tools-computer" },
   { key: "automations", slug: "automations", id: "agent-tools-automations" },
   { key: "workTasks", slug: "taskboard", id: "agent-tools-work-tasks" },
+  { key: "web", slug: "web", id: "agent-tools-web" },
+  { key: "notify", slug: "notify", id: "agent-tools-notify" },
+  { key: "memory", slug: "memory", id: "agent-tools-memory" },
 ] as const satisfies ReadonlyArray<{
   key: keyof AgentToolValues
   slug: string
@@ -155,21 +168,34 @@ export function AgentToolsSettingsSection() {
    * while they were in flight, yields that record's fields to the broadcast —
    * that read is older than it. A broadcast about one record says nothing
    * about another's read. */
-  const remoteGenRef = useRef({ chat: 0, browser: 0, computer: 0 })
+  const remoteGenRef = useRef({
+    chat: 0,
+    browser: 0,
+    computer: 0,
+    utility: 0,
+  })
 
   useEffect(() => {
     let cancelled = false
     void (async () => {
       const gen = { ...remoteGenRef.current }
-      const [feedback, question, sessionInfo, browserTools, computer, chat] =
-        await Promise.allSettled([
-          getFeedbackSettings(),
-          getQuestionSettings(),
-          getSessionInfoSettings(),
-          getBrowserToolsSettings(),
-          getComputerToolsSettings(),
-          getChatAuthoringSettings(),
-        ])
+      const [
+        feedback,
+        question,
+        sessionInfo,
+        browserTools,
+        computer,
+        chat,
+        utility,
+      ] = await Promise.allSettled([
+        getFeedbackSettings(),
+        getQuestionSettings(),
+        getSessionInfoSettings(),
+        getBrowserToolsSettings(),
+        getComputerToolsSettings(),
+        getChatAuthoringSettings(),
+        getUtilityToolsSettings(),
+      ])
       if (cancelled) return
 
       // One endpoint being down shouldn't blank the other four switches, so
@@ -196,6 +222,11 @@ export function AgentToolsSettingsSection() {
         next.automations = chat.value.automations_enabled
         next.workTasks = chat.value.work_tasks_enabled
       } else failures.push(toErrorMessage(chat.reason))
+      if (utility.status === "fulfilled") {
+        next.web = utility.value.web_enabled
+        next.notify = utility.value.notify_enabled
+        next.memory = utility.value.memory_enabled
+      } else failures.push(toErrorMessage(utility.reason))
 
       const moved = remoteGenRef.current
       // `prev` already holds the broadcast's value for the fields a broadcast
@@ -211,6 +242,13 @@ export function AgentToolsSettingsSection() {
           ? { browserTools: prev.browserTools, browserEval: prev.browserEval }
           : {}),
         ...(moved.computer !== gen.computer ? { computer: prev.computer } : {}),
+        ...(moved.utility !== gen.utility
+          ? {
+              web: prev.web,
+              notify: prev.notify,
+              memory: prev.memory,
+            }
+          : {}),
       })
       setValues(keepBroadcast)
       setBaseline(keepBroadcast)
@@ -348,6 +386,50 @@ export function AgentToolsSettingsSection() {
     }
   }, [])
 
+  /**
+   * Utility tools (`web`, `notify`, `memory`) are one backend record with
+   * three switches, written whole through `save_utility_tools_settings` and
+   * broadcast as `UtilityToolsSettings`. Same convergence rule as the
+   * create-from-chat pair above.
+   */
+  useEffect(() => {
+    let disposed = false
+    let unsubscribe: (() => void) | undefined
+    void subscribe<UtilityToolsSettings>(
+      UTILITY_TOOLS_SETTINGS_CHANGED_EVENT,
+      (remote) => {
+        remoteGenRef.current.utility += 1
+        const incoming = {
+          web: remote.web_enabled,
+          notify: remote.notify_enabled,
+          memory: remote.memory_enabled,
+        }
+        const current = valuesRef.current
+        const base = baselineRef.current
+        setValues((prev) => ({
+          ...prev,
+          ...(current.web === base.web ? { web: incoming.web } : {}),
+          ...(current.notify === base.notify
+            ? { notify: incoming.notify }
+            : {}),
+          ...(current.memory === base.memory
+            ? { memory: incoming.memory }
+            : {}),
+        }))
+        setBaseline((prev) => ({ ...prev, ...incoming }))
+      }
+    )
+      .then((fn) => {
+        if (disposed) fn()
+        else unsubscribe = fn
+      })
+      .catch(() => {})
+    return () => {
+      disposed = true
+      unsubscribe?.()
+    }
+  }, [])
+
   const dirty =
     values.feedback !== baseline.feedback ||
     values.question !== baseline.question ||
@@ -356,7 +438,10 @@ export function AgentToolsSettingsSection() {
     values.browserEval !== baseline.browserEval ||
     values.computer !== baseline.computer ||
     values.automations !== baseline.automations ||
-    values.workTasks !== baseline.workTasks
+    values.workTasks !== baseline.workTasks ||
+    values.web !== baseline.web ||
+    values.notify !== baseline.notify ||
+    values.memory !== baseline.memory
 
   const save = useCallback(async () => {
     setSaving(true)
@@ -424,6 +509,23 @@ export function AgentToolsSettingsSection() {
           }).then((applied) => ({
             automations: applied.automations_enabled,
             workTasks: applied.work_tasks_enabled,
+          }))
+        )
+      }
+      if (
+        values.web !== baseline.web ||
+        values.notify !== baseline.notify ||
+        values.memory !== baseline.memory
+      ) {
+        writes.push(
+          saveUtilityToolsSettings({
+            web_enabled: values.web,
+            notify_enabled: values.notify,
+            memory_enabled: values.memory,
+          }).then((applied) => ({
+            web: applied.web_enabled,
+            notify: applied.notify_enabled,
+            memory: applied.memory_enabled,
           }))
         )
       }
