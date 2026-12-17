@@ -38,6 +38,7 @@ import {
   STORAGE_KEY_ZOOM_LEVEL,
   STORAGE_KEY_CHAT_ANIMATIONS,
   STORAGE_KEY_CHAT_CONTENT_WIDTH,
+  STORAGE_KEY_FILE_ICON_THEME,
   STORAGE_KEY_WELCOME_QUICK_ACTIONS,
   STORAGE_KEY_UI_FONT,
   STORAGE_KEY_UI_FONT_CUSTOM,
@@ -108,6 +109,10 @@ import {
   mirrorAppearanceOnLaunch,
   scheduleAppearanceMirror,
 } from "@/lib/appearance-sync"
+import {
+  readFileIconTheme,
+  type FileIconTheme,
+} from "@/lib/file-icons/file-icon-theme"
 
 function syncTrafficLightPosition(zoom: number) {
   if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window))
@@ -138,6 +143,9 @@ type AppearanceContextValue = {
   /** 聊天区域动画总开关，默认开启；关闭时 <html> 带 data-chat-animations="off" */
   chatAnimations: boolean
   setChatAnimations: (on: boolean) => void
+  /** 文件图标主题：charmed（内置 Charmed Icons）或 minimal（lucide 单色图标） */
+  fileIconTheme: FileIconTheme
+  setFileIconTheme: (theme: FileIconTheme) => void
   /**
    * 聊天内容宽度（100% 缩放下的 px，落到 CSS 时换成 rem，随缩放变化），
    * null = 内置默认（48rem）。拖拽手柄与外观设置页共用；set 会持久化并落到
@@ -443,6 +451,10 @@ export function AppearanceProvider({
   const [chatAnimations, setChatAnimationsState] = useState<boolean>(() =>
     readBool(STORAGE_KEY_CHAT_ANIMATIONS, true)
   )
+
+  const [fileIconTheme, setFileIconThemeState] = useState<FileIconTheme>(() =>
+    readFileIconTheme()
+  )
   useEffect(() => {
     if (chatAnimations) {
       document.documentElement.removeAttribute("data-chat-animations")
@@ -613,6 +625,11 @@ export function AppearanceProvider({
   const setChatAnimations = useCallback((on: boolean) => {
     setChatAnimationsState(on)
     persist(STORAGE_KEY_CHAT_ANIMATIONS, on ? "1" : "0")
+  }, [])
+
+  const setFileIconTheme = useCallback((theme: FileIconTheme) => {
+    setFileIconThemeState(theme)
+    persist(STORAGE_KEY_FILE_ICON_THEME, theme)
   }, [])
 
   const setChatContentWidth = useCallback((px: number | null) => {
@@ -1114,6 +1131,9 @@ export function AppearanceProvider({
       if (e.key === STORAGE_KEY_CHAT_ANIMATIONS) {
         setChatAnimationsState(readBool(STORAGE_KEY_CHAT_ANIMATIONS, true))
       }
+      if (e.key === STORAGE_KEY_FILE_ICON_THEME) {
+        setFileIconThemeState(readFileIconTheme())
+      }
       if (e.key && FONT_KEYS.has(e.key)) {
         rehydrateFonts()
       }
@@ -1220,6 +1240,8 @@ export function AppearanceProvider({
         setShowWelcomeQuickActions,
         chatAnimations,
         setChatAnimations,
+        fileIconTheme,
+        setFileIconTheme,
         chatContentWidth,
         setChatContentWidth,
         previewChatContentWidth: applyChatContentWidth,

@@ -196,6 +196,15 @@
       "sectionDescription": "Animaciones de plegado/desplegado, llamadas a herramientas y estado de trabajo en el área de conversación, además del desplazamiento suave. Desactívalas para actualizaciones inmediatas. Los indicadores de carga siguen girando.",
       "enable": "Activar las animaciones del chat"
     },
+    "fileIconTheme": {
+      "sectionTitle": "Tema de iconos de archivo",
+      "sectionDescription": "Elige cómo se muestran los iconos de archivo en los árboles de archivos, las pestañas y las listas de diferencias.",
+      "label": "Tema de iconos",
+      "options": {
+        "charmed": "Iconos Charmed",
+        "minimal": "Minimalista"
+      }
+    },
     "chatWidth": {
       "sectionTitle": "Ancho del chat",
       "sectionDescription": "Ancho máximo de la columna de conversación y del cuadro de entrada. También puedes arrastrar los bordes del chat para ajustarlo.",

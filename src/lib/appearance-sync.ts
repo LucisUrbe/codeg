@@ -37,6 +37,7 @@ export const SYNCED_APPEARANCE_KEYS = [
   "codeg-welcome-quick-actions",
   "codeg-chat-animations",
   "codeg-chat-content-width",
+  "codeg-file-icon-theme",
   "codeg-ui-font",
   "codeg-ui-font-custom",
   "codeg-ui-font-stack",
@@ -128,6 +129,9 @@ function clean(key: string, value: string): string | null {
     // next-themes puts this straight into the root element's class list; a
     // value with a space in it throws there, on every launch after.
     return THEME_MODES.has(value) ? value : null
+  }
+  if (key === "codeg-file-icon-theme") {
+    return value === "charmed" || value === "minimal" ? value : null
   }
   if (key === "codeg-custom-css") {
     if (value === "") return value

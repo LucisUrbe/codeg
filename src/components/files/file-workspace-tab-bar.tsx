@@ -39,6 +39,7 @@ import { openFileDialog } from "@/lib/platform"
 import { isDesktop, isRemoteDesktopMode } from "@/lib/transport"
 import { cn, handleMiddleClickClose } from "@/lib/utils"
 import { STRIP_ICON_BTN } from "@/components/tabs/strip-icon-button"
+import { FileTypeIcon } from "@/components/files/file-type-icon"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -557,6 +558,7 @@ const FileWorkspaceTabItem = memo(function FileWorkspaceTabItem({
 export interface FileTabLabel {
   displayTitle: string
   displayHint: string
+  fileName: string
   isBrowser: boolean
   isDiff: boolean
   isDirty: boolean
@@ -642,6 +644,7 @@ export function useFileTabLabel(
   return {
     displayTitle,
     displayHint,
+    fileName: tab.path ?? tab.title,
     isBrowser,
     isDiff,
     isDirty,
@@ -675,5 +678,11 @@ export function FileTabIcon({ label }: { label: FileTabLabel }) {
     )
   }
   if (isDiff) return <GitCompare className="h-3.5 w-3.5" />
-  return <FileText className="h-3.5 w-3.5" />
+  return (
+    <FileTypeIcon
+      filename={label.fileName}
+      fallbackIcon="file-text"
+      className="h-3.5 w-3.5 text-current"
+    />
+  )
 }

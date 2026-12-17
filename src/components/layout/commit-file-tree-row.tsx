@@ -4,12 +4,12 @@ import {
   CommitFileAdditions,
   CommitFileChanges,
   CommitFileDeletions,
-  CommitFileIcon,
   CommitFilePath,
   CommitFileStatus,
   type CommitFileStatusProps,
 } from "@/components/ai-elements/commit"
 import { FileTreeIcon } from "@/components/ai-elements/file-tree"
+import { FileTypeIcon } from "@/components/files/file-type-icon"
 
 interface CommitFileTreeRowContentProps {
   path: string
@@ -47,7 +47,7 @@ export function CommitFileTreeRowContent({
   return (
     <>
       <FileTreeIcon>
-        <CommitFileIcon />
+        <FileTypeIcon filename={name} className="size-3.5" />
       </FileTreeIcon>
       <CommitFilePath className="min-w-0 flex-1" title={path}>
         {name}

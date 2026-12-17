@@ -196,6 +196,15 @@
       "sectionDescription": "会話エリア内の折りたたみ/展開、ツール呼び出し、作業状態などのアニメーションとスムーズスクロールを制御します。オフにすると即時に更新されます。スピナーは回転し続けます。",
       "enable": "チャットのアニメーションを有効にする"
     },
+    "fileIconTheme": {
+      "sectionTitle": "ファイルアイコンのテーマ",
+      "sectionDescription": "ファイルツリー、ファイルタブ、差分リストでのファイルアイコンの表示方法を選択します。",
+      "label": "アイコンテーマ",
+      "options": {
+        "charmed": "Charmed アイコン",
+        "minimal": "ミニマル"
+      }
+    },
     "chatWidth": {
       "sectionTitle": "チャット幅",
       "sectionDescription": "会話列と入力欄の最大幅です。チャット領域の左右の端をドラッグして調整することもできます。",

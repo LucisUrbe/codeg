@@ -11,6 +11,10 @@ import {
   readChatContentWidth,
 } from "@/lib/chat-content-width"
 import { resolveFontStack } from "@/lib/font-presets"
+import {
+  persistFileIconTheme,
+  readFileIconTheme,
+} from "@/lib/file-icons/file-icon-theme"
 
 export function useAppearance() {
   const ctx = useContext(AppearanceContext)
@@ -43,6 +47,18 @@ export function useWelcomeQuickActions() {
 export function useChatAnimationsSetting() {
   const { chatAnimations, setChatAnimations } = useAppearance()
   return { chatAnimations, setChatAnimations }
+}
+
+/**
+ * 文件图标主题。在 Provider 之外（测试、独立窗口）回退为直接读写
+ * localStorage，不抛错；缺省为 charmed。
+ */
+export function useFileIconTheme() {
+  const ctx = useContext(AppearanceContext)
+  return {
+    fileIconTheme: ctx ? ctx.fileIconTheme : readFileIconTheme(),
+    setFileIconTheme: ctx?.setFileIconTheme ?? persistFileIconTheme,
+  }
 }
 
 /**

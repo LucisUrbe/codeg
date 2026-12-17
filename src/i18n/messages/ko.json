@@ -196,6 +196,15 @@
       "sectionDescription": "대화 영역의 접기/펼치기, 도구 호출, 작업 상태 등의 애니메이션과 부드러운 스크롤을 제어합니다. 끄면 즉시 갱신됩니다. 스피너는 계속 회전합니다.",
       "enable": "채팅 애니메이션 사용"
     },
+    "fileIconTheme": {
+      "sectionTitle": "파일 아이콘 테마",
+      "sectionDescription": "파일 트리, 파일 탭, 차이 목록에서 파일 아이콘이 표시되는 방식을 선택합니다.",
+      "label": "아이콘 테마",
+      "options": {
+        "charmed": "Charmed 아이콘",
+        "minimal": "미니멀"
+      }
+    },
     "chatWidth": {
       "sectionTitle": "채팅 너비",
       "sectionDescription": "대화 영역과 입력창의 최대 너비입니다. 채팅 영역의 좌우 가장자리를 드래그해서 조정할 수도 있습니다.",

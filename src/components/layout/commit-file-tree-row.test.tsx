@@ -41,7 +41,10 @@ describe("CommitFileTreeRowContent", () => {
 
     const slot = row.firstElementChild
     expect(slot).toHaveClass("size-4", "justify-center")
-    expect(slot?.querySelector(".lucide-file")).not.toBeNull()
+    expect(slot?.querySelector("img")).toHaveAttribute(
+      "src",
+      "/file-icons/charmed/typescript.svg"
+    )
     expect(slot?.nextElementSibling).toHaveTextContent("a.ts")
   })
 
