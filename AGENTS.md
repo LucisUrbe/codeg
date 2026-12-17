@@ -153,9 +153,9 @@ INSTA_UPDATE=auto cargo test --features test-utils                     # 根包�
 - TypeScript：strict 模式，启用 `noUnusedLocals` 和 `noUnusedParameters`
 - Rust：2021 edition，使用 `thiserror` 定义错误类型
 
-## 私有分支（codeg-native-polish）升级与构建精简规范
+## Fork 精修分支（polish）升级与构建精简规范
 
-本仓库是 Codeg 的 macOS 私人精修分支（主开发分支为 `polish`，完整策略见本地文档 `docs/personal/implementation.md`，已由 `.git/info/exclude` 忽略不提交）。涉及上游版本升级、补丁验证或 macOS 打包时，优先遵循下列精简流程，避免机械重跑上游完整 CI（耗时 ~30 分钟且产出 20+ GB 中间文件）。
+本仓库的 `polish` 分支维护面向日常桌面体验（尤其是 macOS）的增量精修补丁。涉及上游版本升级、补丁验证或 macOS 打包时，优先遵循下列精简流程，避免机械重跑上游完整 CI（耗时 ~30 分钟且产出 20+ GB 中间文件）。
 
 ### 1. 上游升级流程
 
@@ -171,7 +171,7 @@ INSTA_UPDATE=auto cargo test --features test-utils                     # 根包�
   git diff <OLD_TAG>..<NEW_TAG> -S 'Webview' --stat
   git diff <OLD_TAG>..<NEW_TAG> -- 'src-tauri/tauri*.conf.json' 'src-tauri/src/update/' 'src-tauri/src/app_menu.rs' 'src-tauri/src/commands/windows.rs'
   ```
-- 若上游已实现某项补丁，直接移除对应私人提交；验收确认后按以下方式更新 `polish`：
+- 若上游已实现某项补丁，直接移除对应精修提交；验收确认后按以下方式更新 `polish`：
   ```bash
   git branch backup/polish-<OLD_TAG> polish
   git branch -f polish upgrade/<NEW_TAG>
