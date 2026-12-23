@@ -2683,6 +2683,8 @@ export function MessageInput({
                     // the same box the `/` menu hangs off (this container), so the
                     // two read as one affordance.
                     mentionAnchorRef={containerRef}
+                    enableAgentDelegationConfig
+                    delegationWorkingDir={defaultPath ?? null}
                     knownInvocations={knownInvocations}
                     onChange={handleComposerChange}
                     onReady={handleComposerReady}

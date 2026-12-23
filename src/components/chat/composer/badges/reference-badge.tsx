@@ -20,6 +20,7 @@ import { useAssistant } from "@/stores/assistants-store"
 import { usePersonalAgentRoster } from "@/stores/personal-agent-roster-store"
 
 import type { ReferenceAttrs } from "../types"
+import { splitAgentDelegationLabel } from "../agent-delegation-config"
 
 const ICON_CLASS = "size-3.5 shrink-0"
 /** `ICON_CLASS` in pixels, for the avatar, which takes a size. */
@@ -187,6 +188,9 @@ export interface ReferenceBadgeProps {
   /** Outside the editor (a sent message, a reply): an assistant's badge
    *  opens its conversation when clicked. */
   openable?: boolean
+  /** Inside the editor: optional click handler (e.g. re-editing an `@agent`
+   *  delegation chip's model / effort / mode). */
+  onActivate?: () => void
 }
 
 /**
@@ -198,6 +202,7 @@ export function ReferenceBadge({
   data,
   className,
   openable,
+  onActivate,
 }: ReferenceBadgeProps) {
   if (data.refType === "assistant") {
     return (
@@ -213,6 +218,7 @@ export function ReferenceBadge({
       data={data}
       className={className}
       colorClass={badgeColorClass(data)}
+      onOpen={onActivate}
     />
   )
 }
@@ -265,11 +271,21 @@ function BadgeChip({
   colorClass: string
   onOpen?: () => void
 }) {
+  const agentParts =
+    data.refType === "agent"
+      ? splitAgentDelegationLabel(data.label || data.id, data.id)
+      : null
+  const agentSummary =
+    agentParts && agentParts.summary.length > 0
+      ? agentParts.summary
+      : (data.meta?.delegationSummary ?? [])
+  const hasAgentSummary = data.refType === "agent" && agentSummary.length > 0
+
   return (
     <span
       data-reference-badge=""
       data-ref-type={data.refType}
-      title={data.uri ?? data.label}
+      title={data.label || data.uri || data.id}
       // The badge is an inline contentEditable=false atom. `role="img"` makes it
       // a single named unit so `aria-label` is a reliable accessible name (a
       // bare span's aria-label is not), and collapses the decorative icon —
@@ -279,7 +295,8 @@ function BadgeChip({
       tabIndex={onOpen ? 0 : undefined}
       aria-label={`${data.refType}: ${data.label || data.id}`}
       className={cn(
-        "inline-flex max-w-[18rem] items-center gap-0.5 align-middle text-[0.85em] font-medium leading-snug",
+        "inline-flex items-center gap-0.5 align-middle text-[0.85em] font-medium leading-snug",
+        hasAgentSummary ? "max-w-[26rem]" : "max-w-[18rem]",
         colorClass,
         className
       )}
@@ -303,7 +320,17 @@ function BadgeChip({
       }
     >
       <ReferenceIcon data={data} />
-      <span className="truncate">{data.label || data.id}</span>
+      {hasAgentSummary && agentParts ? (
+        <span className="flex min-w-0 items-center truncate">
+          <span className="shrink-0">{agentParts.name}</span>
+          <span className="min-w-0 truncate font-normal opacity-75">
+            {" · "}
+            {agentSummary.join(" · ")}
+          </span>
+        </span>
+      ) : (
+        <span className="truncate">{data.label || data.id}</span>
+      )}
     </span>
   )
 }

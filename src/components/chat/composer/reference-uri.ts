@@ -1,15 +1,18 @@
 import type { JSONContent } from "@tiptap/core"
 
-import { ALL_AGENT_TYPES, type AgentType } from "@/lib/types"
+import { ALL_AGENT_TYPES } from "@/lib/types"
 import { randomUUID } from "@/lib/utils"
 
 import type { ReferenceAttrs } from "./types"
+import {
+  parseAgentReferenceUri,
+  splitAgentDelegationLabel,
+} from "./agent-delegation-config"
 
 // The reference uri grammar, shared by two consumers: editor draft restore
 // (from-prompt-blocks.ts) and transcript badge rendering
 // (ai-elements/markdown-link.tsx). Mirrors the schemes the adapters emit
 // (suggestion/adapters.ts) and the node's allow-list (nodes/reference-node.ts).
-const AGENT_URI = /^codeg:\/\/agent\/(.+)$/i
 // Assistant ids are positive integers, never zero-padded — the shape the
 // backend's routing scan (`agent_mentions.rs`) accepts, and the adapter writes.
 const ASSISTANT_URI = /^codeg:\/\/assistant\/([1-9]\d{0,9})$/i
@@ -100,17 +103,24 @@ export function parseCodegReferenceUri(
     }
   }
 
-  const agent = uri.match(AGENT_URI)
+  const agent = parseAgentReferenceUri(uri)
   if (agent) {
-    const type = agent[1]
+    const type = agent.agentType
+    // The transcript link text is `@name` or `@name · Model · Effort · Mode`;
+    // strip a single leading `@` and preserve the full label so round-tripping
+    // through Markdown keeps both the summary text and the parsed overrides.
+    const cleanLabel = (label || type).replace(/^@/, "") || type
+    const { summary } = splitAgentDelegationLabel(cleanLabel, type)
     return {
       refType: "agent",
-      // The transcript link text is `@name`; strip a single leading `@` so the
-      // restored badge reads `name`, matching a live-inserted agent badge.
       id: type,
-      label: (label || type).replace(/^@/, "") || type,
+      label: cleanLabel,
       uri,
-      meta: { agentType: type as AgentType },
+      meta: {
+        agentType: type,
+        ...(agent.overrides ? { delegationOverrides: agent.overrides } : {}),
+        ...(summary.length > 0 ? { delegationSummary: summary } : {}),
+      },
     }
   }
 

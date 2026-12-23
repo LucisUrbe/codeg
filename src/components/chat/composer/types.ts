@@ -24,6 +24,12 @@ export const REFERENCE_KINDS: readonly ReferenceKind[] = [
  * `meta`-independent for every kind EXCEPT `skill` (commands / skills / experts),
  * which reads {@link ReferenceMeta.invocationPrefix} to emit `/id` vs `$id`.
  */
+/** Per-mention mode and ACP config overrides carried on a `codeg://agent/...` chip. */
+export interface DelegationOverrides {
+  modeId?: string | null
+  configValues?: Record<string, string>
+}
+
 export interface ReferenceMeta {
   /** file: whether the entry is a directory. */
   fileKind?: "file" | "dir"
@@ -35,6 +41,10 @@ export interface ReferenceMeta {
   agentType?: AgentType
   /** agent: whether the agent is currently available. */
   available?: boolean
+  /** agent: per-mention delegation mode / ACP config overrides. */
+  delegationOverrides?: DelegationOverrides | null
+  /** agent: human-readable summary segments rendered after the agent name (e.g. ["GPT-5.4", "High", "Auto"]). */
+  delegationSummary?: string[]
   /**
    * assistant: the personal assistant's uid (also the reference `id`) — what
    * a `codeg://bot/<uid>` link names. Its face and name are looked up by it

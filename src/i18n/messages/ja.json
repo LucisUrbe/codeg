@@ -4624,6 +4624,18 @@
       "blockingCard": {
         "expand": "展開",
         "collapse": "折りたたむ"
+      },
+      "mentionDelegation": {
+        "title": "委任エージェントの設定",
+        "subtitle": "モデル・推論レベル・モードを選択",
+        "backToMention": "@ メニューに戻る",
+        "refreshOptions": "オプションを更新",
+        "loadingOptions": "オプションを読み込み中…",
+        "retryProbe": "再試行",
+        "noConfigurableOptions": "このエージェントに設定可能な項目はありません。",
+        "cancel": "キャンセル",
+        "confirm": "委任を確定",
+        "update": "更新"
       }
     },
     "diffPreview": {

@@ -24,9 +24,12 @@ import {
 } from "@/lib/invocation-token"
 import { matchShortcutEvent } from "@/lib/keyboard-shortcuts"
 import { useVisibleMentionTabs } from "@/lib/mention-panel-prefs"
+import type { AgentType } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
+import { AgentDelegationPicker } from "./agent-delegation-picker"
 import { buildComposerExtensions } from "./editor-config"
+import { ComposerReferenceEditContext } from "./reference-edit-context"
 import {
   decidePastedContent,
   textToSeededDoc,
@@ -47,7 +50,24 @@ import type {
   ReferenceSearch,
   SuggestionPopupHandle,
 } from "./suggestion/types"
-import type { ReferenceAttrs, ReferenceKind } from "./types"
+import type {
+  DelegationOverrides,
+  ReferenceAttrs,
+  ReferenceKind,
+} from "./types"
+
+type PendingAgentConfig =
+  | {
+      mode: "create"
+      range: { from: number; to: number }
+      agentType: AgentType
+    }
+  | {
+      mode: "edit"
+      pos: number
+      agentType: AgentType
+      overrides: DelegationOverrides | null
+    }
 
 /**
  * Imperative handle exposed to the parent (e.g. the message input that owns
@@ -254,6 +274,14 @@ export interface RichComposerProps {
    * time, so a new prediction needs no editor rebuild.
    */
   promptSuggestion?: string | null
+  /**
+   * When true, picking an `@` CLI agent opens the delegation config picker
+   * (model / reasoning effort / mode) before inserting the reference chip, and
+   * clicking an existing `@` agent chip reopens the picker to edit it.
+   */
+  enableAgentDelegationConfig?: boolean
+  /** Working directory passed to `describeAgentOptions` by the delegation picker. */
+  delegationWorkingDir?: string | null
 }
 
 /**
@@ -293,6 +321,8 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(
       onDropFiles,
       onPlainPaste,
       promptSuggestion,
+      enableAgentDelegationConfig = false,
+      delegationWorkingDir = null,
     },
     ref
   ) {
@@ -320,6 +350,7 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(
     const onDropFilesRef = useRef(onDropFiles)
     const onPlainPasteRef = useRef(onPlainPaste)
     const promptSuggestionRef = useRef(promptSuggestion)
+    const enableAgentDelegationConfigRef = useRef(enableAgentDelegationConfig)
     // The live editor, captured for command access inside editorProps handlers
     // (which are created before `editor` is assigned in this closure).
     const editorInstanceRef = useRef<Editor | null>(null)
@@ -342,6 +373,7 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(
       onDropFilesRef.current = onDropFiles
       onPlainPasteRef.current = onPlainPaste
       promptSuggestionRef.current = promptSuggestion
+      enableAgentDelegationConfigRef.current = enableAgentDelegationConfig
     })
 
     // ── Unified `@` mention panel state bridge ──
@@ -354,6 +386,9 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(
     // (so Enter defers to the panel without waiting for a re-render).
     const mentionOpenRef = useRef(false)
     const popupRef = useRef<SuggestionPopupHandle>(null)
+    const [pendingAgentConfig, setPendingAgentConfig] =
+      useState<PendingAgentConfig | null>(null)
+    const agentConfigOpenRef = useRef(false)
     // Which `@` tabs to show and in what order — the user's preference from
     // Settings → General, the same for every host. Read here rather than by
     // each host so none of them can forget it; live across windows.
@@ -457,8 +492,8 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(
           // (`decideComposerKey` repeats this for the submit/newline path).
           if (isImeCompositionKey(event) || view.composing) return false
           // The internal `@` panel's suggestion plugin owns its navigation keys;
-          // never submit/break while it is open.
-          if (mentionOpenRef.current) return false
+          // never submit/break while it or the delegation config picker is open.
+          if (mentionOpenRef.current || agentConfigOpenRef.current) return false
           // An external (host) menu — e.g. the `/` runtime command list — gets
           // first refusal on keys while open. ProseMirror's DOM handler runs
           // before any host capture handler could, so routing happens here: the
@@ -702,6 +737,11 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(
       if (view) exitSuggestion(view)
     }, [editor])
 
+    const closeAgentConfig = useCallback(() => {
+      agentConfigOpenRef.current = false
+      setPendingAgentConfig(null)
+    }, [])
+
     // If mentions get disabled while a panel is open, actively dismiss it so the
     // editor's Enter handling and the plugin state return to normal (the popup
     // also unmounts via the render guard below).
@@ -715,11 +755,27 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(
     useEffect(() => {
       disabledRef.current = disabled
       if (disabled && mentionOpenRef.current) closeMention()
-    }, [disabled, closeMention])
+      if (disabled && agentConfigOpenRef.current) closeAgentConfig()
+    }, [disabled, closeMention, closeAgentConfig])
 
     const handleReferenceSelect = useCallback(
       (reference: ReferenceAttrs, range: { from: number; to: number }) => {
         if (disabledRef.current) return
+        if (
+          enableAgentDelegationConfigRef.current &&
+          reference.refType === "agent"
+        ) {
+          const agentType = (reference.meta?.agentType ??
+            reference.id) as AgentType
+          closeMention()
+          agentConfigOpenRef.current = true
+          setPendingAgentConfig({
+            mode: "create",
+            range,
+            agentType,
+          })
+          return
+        }
         editor
           ?.chain()
           .focus()
@@ -730,6 +786,79 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(
         closeMention()
       },
       [editor, closeMention]
+    )
+
+    const handleEditAgentReference = useCallback(
+      (pos: number, attrs: ReferenceAttrs) => {
+        if (disabledRef.current || !enableAgentDelegationConfigRef.current) {
+          return
+        }
+        const agentType = (attrs.meta?.agentType ?? attrs.id) as AgentType
+        closeMention()
+        agentConfigOpenRef.current = true
+        setPendingAgentConfig({
+          mode: "edit",
+          pos,
+          agentType,
+          overrides: attrs.meta?.delegationOverrides ?? null,
+        })
+      },
+      [closeMention]
+    )
+
+    const handleConfirmAgentConfig = useCallback(
+      (configured: ReferenceAttrs) => {
+        const pending = pendingAgentConfig
+        closeAgentConfig()
+        if (!pending || disabledRef.current || !editor) return
+        if (pending.mode === "create") {
+          const docSize = editor.state.doc.content.size
+          const from = Math.max(0, Math.min(pending.range.from, docSize))
+          const to = Math.max(from, Math.min(pending.range.to, docSize))
+          editor
+            .chain()
+            .focus()
+            .deleteRange({ from, to })
+            .insertReference(configured)
+            .insertContent(" ")
+            .run()
+          return
+        }
+        const node = editor.state.doc.nodeAt(pending.pos)
+        if (node && node.type.name === "reference") {
+          editor.view.dispatch(
+            editor.state.tr.setNodeMarkup(pending.pos, undefined, configured)
+          )
+        }
+        editor.commands.focus()
+      },
+      [pendingAgentConfig, closeAgentConfig, editor]
+    )
+
+    const handleCancelAgentConfig = useCallback(() => {
+      closeAgentConfig()
+      editor?.commands.focus()
+    }, [closeAgentConfig, editor])
+
+    const handleBackToMention = useCallback(() => {
+      const pending = pendingAgentConfig
+      closeAgentConfig()
+      if (!editor) return
+      if (pending?.mode === "create") {
+        const docSize = editor.state.doc.content.size
+        const pos = Math.max(0, Math.min(pending.range.to, docSize))
+        editor.chain().focus().setTextSelection(pos).run()
+      } else {
+        editor.commands.focus()
+      }
+    }, [pendingAgentConfig, closeAgentConfig, editor])
+
+    const referenceEditHandlers = useMemo(
+      () =>
+        enableAgentDelegationConfig
+          ? { onEditAgentReference: handleEditAgentReference }
+          : {},
+      [enableAgentDelegationConfig, handleEditAgentReference]
     )
 
     // Combobox ARIA on the editing surface: DOM focus stays in the editor while
@@ -789,11 +918,13 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(
             short draft lands on the editor natively instead of going through
             the chrome's mousedown fallback — which touch has no reliable
             equivalent for. */}
-        <EditorContent
-          editor={editor}
-          className="codeg-composer-scroll flex min-h-0 grow flex-col overflow-y-auto px-3 py-2 text-base md:text-sm"
-        />
-        {referenceSearch && mentionState && (
+        <ComposerReferenceEditContext.Provider value={referenceEditHandlers}>
+          <EditorContent
+            editor={editor}
+            className="codeg-composer-scroll flex min-h-0 grow flex-col overflow-y-auto px-3 py-2 text-base md:text-sm"
+          />
+        </ComposerReferenceEditContext.Provider>
+        {referenceSearch && mentionState && !pendingAgentConfig && (
           <SuggestionPopup
             // Remount per `@` session so panel state (active/pinned tab,
             // selection) never leaks when one suggestion exits and another
@@ -814,6 +945,31 @@ export const RichComposer = forwardRef<RichComposerHandle, RichComposerProps>(
             manageAssistants={mentionUiLabels?.manageAssistants}
             tabLabels={tabLabels}
             tabs={mentionTabs}
+          />
+        )}
+        {enableAgentDelegationConfig && pendingAgentConfig && (
+          <AgentDelegationPicker
+            key={
+              pendingAgentConfig.mode === "create"
+                ? `create-${pendingAgentConfig.range.from}-${pendingAgentConfig.agentType}`
+                : `edit-${pendingAgentConfig.pos}-${pendingAgentConfig.agentType}`
+            }
+            initialAgentType={pendingAgentConfig.agentType}
+            initialOverrides={
+              pendingAgentConfig.mode === "edit"
+                ? pendingAgentConfig.overrides
+                : null
+            }
+            editing={pendingAgentConfig.mode === "edit"}
+            workingDir={delegationWorkingDir}
+            anchorRef={mentionAnchorRef ?? rootRef}
+            onBackToMention={
+              pendingAgentConfig.mode === "create"
+                ? handleBackToMention
+                : undefined
+            }
+            onConfirm={handleConfirmAgentConfig}
+            onCancel={handleCancelAgentConfig}
           />
         )}
       </div>

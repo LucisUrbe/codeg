@@ -4624,6 +4624,18 @@
       "blockingCard": {
         "expand": "展開",
         "collapse": "收合"
+      },
+      "mentionDelegation": {
+        "title": "設定委派智慧體",
+        "subtitle": "選擇模型、思考等級與模式",
+        "backToMention": "返回 @ 清單",
+        "refreshOptions": "重新整理選項",
+        "loadingOptions": "正在讀取智慧體選項…",
+        "retryProbe": "重試",
+        "noConfigurableOptions": "此智慧體暫無可設定項目。",
+        "cancel": "取消",
+        "confirm": "確認委派",
+        "update": "更新"
       }
     },
     "diffPreview": {
