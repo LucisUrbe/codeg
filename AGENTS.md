@@ -237,7 +237,7 @@ INSTA_UPDATE=auto cargo test --features test-utils                     # 根包�
     CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_DEBUG=0 \
     pnpm tauri build --target aarch64-apple-darwin --bundles app
   ```
-- **对已构建的 `.app` 补签（由内而外签名并校验）**：若构建时未传 `APPLE_SIGNING_IDENTITY`，也可对已产出的包直接由内而外签名：
+- **对已构建的 `.app` 补签（由内而外签名并校验）**：Tauri 默认打包不会重签嵌套的 `codeg-computer-helper.app`（保留为 `adhoc`），若构建时未传 `APPLE_SIGNING_IDENTITY` 或需要同时固定 helper 签名，直接对产出包由内而外补签并校验：
   ```bash
   APP="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/codeg.app"
   SIGN_ID="${APPLE_SIGNING_IDENTITY:-$(security find-identity -v -p codesigning | awk -F'"' '/"/{print $2; exit}')}"
@@ -247,7 +247,18 @@ INSTA_UPDATE=auto cargo test --features test-utils                     # 根包�
   codesign --force --sign "$SIGN_ID" "$APP"
   codesign --verify --deep --strict --verbose=2 "$APP"
   ```
-- 产出路径：`src-tauri/target/aarch64-apple-darwin/release/bundle/macos/codeg.app`。构建完成后可删除 `src-tauri/target/aarch64-apple-darwin/release/` 下的 `build`、`deps`、`.fingerprint`、`incremental` 及独立二进制等中间文件（仅保留 `bundle/`），将构建占用压到仅 `.app` 自身大小。
+- **产出路径与缓存策略（保留热缓存 + `cargo-sweep` 防膨胀）**：
+  - 产出路径：`src-tauri/target/aarch64-apple-darwin/release/bundle/macos/codeg.app`。
+  - **推荐（保留热缓存加速高频发版）**：保留 `src-tauri/target/release/`（host 侧过程宏与 `build.rs` 缓存，无法被 `sccache` 缓存）和 `src-tauri/target/aarch64-apple-darwin/release/{build,deps,.fingerprint}`，仅清理已打进 `.app` 的顶层冗余二进制/`web/` 副本，并在每次发版构建后用 `cargo-sweep` 回收超过 **7 天** 未访问的旧版本 hash 产物（Cargo 不会自动 GC 项目级 `target/`）：
+    ```bash
+    # 删除已打包进 .app 的顶层冗余副本，保留热缓存目录
+    rm -rf src-tauri/target/aarch64-apple-darwin/release/{codeg,codeg-cli,codeg-mcp,codeg-computer-helper,*.d,*.rlib,web}
+    # 清理超过 7 天未命中的旧版本产物（首次使用前：brew install cargo-sweep 或 cargo install cargo-sweep）
+    (cd src-tauri && cargo sweep --time 7)
+    # 升级本机 rustc/cargo 版本后，额外清理旧工具链残留
+    (cd src-tauri && cargo sweep --installed)
+    ```
+  - **极致省空间备选**：仅在磁盘紧张时，可删除 `src-tauri/target/release/` 与 `src-tauri/target/aarch64-apple-darwin/release/` 下除 `bundle/` 外的全部中间目录，将占用压到仅 `.app` 自身大小（下次构建靠 `sccache` 兜底普通依赖，仅多花约 1.5–2 分钟重编过程宏与 `build.rs`）。
 
 <!-- BEGIN:nextjs-agent-rules -->
 
