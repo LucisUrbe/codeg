@@ -1281,107 +1281,109 @@ function FolderWorkspaceShell({ children }: { children: React.ReactNode }) {
           ref={shellContainerRef}
           className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
         >
-        <ResizablePanelGroup
-          id={FOLDER_SHELL_GROUP_ID}
-          ref={shellGroupRef}
-          direction="horizontal"
-          onLayout={handleShellLayout}
-          className={shellSlideAnimating ? "panel-slide-animating" : undefined}
-        >
-          <ResizablePanel
-            id={FOLDER_SHELL_LEFT_PANEL_ID}
-            order={1}
-            defaultSize={sidebarStart}
-            style={sidebarPanelStyle}
-            minSize={sidebarOpen ? sidebarSizeRange.minSize : 0}
-            maxSize={sidebarOpen ? sidebarSizeRange.maxSize : 0}
+          <ResizablePanelGroup
+            id={FOLDER_SHELL_GROUP_ID}
+            ref={shellGroupRef}
+            direction="horizontal"
+            onLayout={handleShellLayout}
+            className={
+              shellSlideAnimating ? "panel-slide-animating" : undefined
+            }
           >
-            {/* The sidebar draws its own island under the window-chrome row
+            <ResizablePanel
+              id={FOLDER_SHELL_LEFT_PANEL_ID}
+              order={1}
+              defaultSize={sidebarStart}
+              style={sidebarPanelStyle}
+              minSize={sidebarOpen ? sidebarSizeRange.minSize : 0}
+              maxSize={sidebarOpen ? sidebarSizeRange.maxSize : 0}
+            >
+              {/* The sidebar draws its own island under the window-chrome row
                 (sidebar.tsx); `sidebar-island` (globals.css) points its
                 sidebar colors at the island ones. */}
-            <div className="sidebar-island h-full min-h-0 overflow-hidden">
-              {sidebarElement}
-            </div>
-          </ResizablePanel>
+              <div className="sidebar-island h-full min-h-0 overflow-hidden">
+                {sidebarElement}
+              </div>
+            </ResizablePanel>
 
-          <ResizableHandle
-            variant="gap"
-            belowChrome
-            collapsed={!sidebarOpen}
-            disabled={!sidebarOpen}
-          />
+            <ResizableHandle
+              variant="gap"
+              belowChrome
+              collapsed={!sidebarOpen}
+              disabled={!sidebarOpen}
+            />
 
-          <ResizablePanel
-            id={FOLDER_SHELL_MAIN_PANEL_ID}
-            order={2}
-            defaultSize={Math.max(10, 100 - sidebarStart - auxStart)}
-            minSize={10}
-          >
-            <main
-              ref={mainContainerRef}
-              className="flex h-full min-h-0 flex-col overflow-hidden"
+            <ResizablePanel
+              id={FOLDER_SHELL_MAIN_PANEL_ID}
+              order={2}
+              defaultSize={Math.max(10, 100 - sidebarStart - auxStart)}
+              minSize={10}
             >
-              <ResizablePanelGroup
-                id={FOLDER_MAIN_GROUP_ID}
-                ref={mainGroupRef}
-                direction="vertical"
-                onLayout={handleMainLayout}
-                className={
-                  terminalAnimating ? "panel-slide-animating" : undefined
-                }
+              <main
+                ref={mainContainerRef}
+                className="flex h-full min-h-0 flex-col overflow-hidden"
               >
-                <ResizablePanel
-                  id={FOLDER_MAIN_WORKSPACE_PANEL_ID}
-                  order={1}
-                  defaultSize={Math.max(15, 100 - terminalStart)}
-                  minSize={15}
+                <ResizablePanelGroup
+                  id={FOLDER_MAIN_GROUP_ID}
+                  ref={mainGroupRef}
+                  direction="vertical"
+                  onLayout={handleMainLayout}
+                  className={
+                    terminalAnimating ? "panel-slide-animating" : undefined
+                  }
                 >
-                  <ExtensionAuxOverhangProvider value={extensionAuxOverhang}>
-                    {workspaceElement}
-                  </ExtensionAuxOverhangProvider>
-                </ResizablePanel>
-                {/* Closed, the gap gives up its box, not just its paint: a
+                  <ResizablePanel
+                    id={FOLDER_MAIN_WORKSPACE_PANEL_ID}
+                    order={1}
+                    defaultSize={Math.max(15, 100 - terminalStart)}
+                    minSize={15}
+                  >
+                    <ExtensionAuxOverhangProvider value={extensionAuxOverhang}>
+                      {workspaceElement}
+                    </ExtensionAuxOverhangProvider>
+                  </ResizablePanel>
+                  {/* Closed, the gap gives up its box, not just its paint: a
                   leftover strip of canvas would sit between the workspace
                   island and the status bar. */}
-                <ResizableHandle
-                  variant="gap"
-                  collapsed={!terminalOpen}
-                  disabled={!terminalOpen}
-                />
+                  <ResizableHandle
+                    variant="gap"
+                    collapsed={!terminalOpen}
+                    disabled={!terminalOpen}
+                  />
 
-                <ResizablePanel
-                  id={FOLDER_MAIN_TERMINAL_PANEL_ID}
-                  order={2}
-                  defaultSize={terminalStart}
-                  style={terminalPanelStyle}
-                  minSize={terminalOpen ? terminalSizeRange.minSize : 0}
-                  maxSize={terminalOpen ? terminalSizeRange.maxSize : 0}
-                >
-                  <Island className="h-full">{terminalElement}</Island>
-                </ResizablePanel>
-              </ResizablePanelGroup>
-            </main>
-          </ResizablePanel>
+                  <ResizablePanel
+                    id={FOLDER_MAIN_TERMINAL_PANEL_ID}
+                    order={2}
+                    defaultSize={terminalStart}
+                    style={terminalPanelStyle}
+                    minSize={terminalOpen ? terminalSizeRange.minSize : 0}
+                    maxSize={terminalOpen ? terminalSizeRange.maxSize : 0}
+                  >
+                    <Island className="h-full">{terminalElement}</Island>
+                  </ResizablePanel>
+                </ResizablePanelGroup>
+              </main>
+            </ResizablePanel>
 
-          <ResizableHandle
-            variant="gap"
-            belowChrome
-            collapsed={!auxOpen}
-            disabled={!auxOpen}
-          />
-          <ResizablePanel
-            id={FOLDER_SHELL_RIGHT_PANEL_ID}
-            order={3}
-            defaultSize={auxStart}
-            style={auxPanelStyle}
-            minSize={auxOpen ? auxSizeRange.minSize : 0}
-            maxSize={auxOpen ? auxSizeRange.maxSize : 0}
-          >
-            {/* On the canvas: the panel draws its own island, with its tab
+            <ResizableHandle
+              variant="gap"
+              belowChrome
+              collapsed={!auxOpen}
+              disabled={!auxOpen}
+            />
+            <ResizablePanel
+              id={FOLDER_SHELL_RIGHT_PANEL_ID}
+              order={3}
+              defaultSize={auxStart}
+              style={auxPanelStyle}
+              minSize={auxOpen ? auxSizeRange.minSize : 0}
+              maxSize={auxOpen ? auxSizeRange.maxSize : 0}
+            >
+              {/* On the canvas: the panel draws its own island, with its tab
               rail beside it on the canvas. */}
-            <div className="h-full min-h-0 overflow-hidden">{auxElement}</div>
-          </ResizablePanel>
-        </ResizablePanelGroup>
+              <div className="h-full min-h-0 overflow-hidden">{auxElement}</div>
+            </ResizablePanel>
+          </ResizablePanelGroup>
         </div>
       </div>
     </DockedSubagentProvider>

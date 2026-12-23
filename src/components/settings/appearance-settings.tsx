@@ -2,7 +2,6 @@
 
 import {
   FileCode2,
-  LayoutGrid,
   Monitor,
   Moon,
   MoveHorizontal,
