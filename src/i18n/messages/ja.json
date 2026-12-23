@@ -194,7 +194,7 @@
     },
     "fileIconTheme": {
       "sectionTitle": "ファイルアイコンのテーマ",
-      "sectionDescription": "ファイルツリー、ファイルタブ、差分リストでのファイルアイコンの表示方法を選択します。",
+      "sectionDescription": "ファイルツリー、ファイルタブ、差分一覧、チャット内のファイルリンクでのファイルアイコン表示を選択します。",
       "label": "アイコンテーマ",
       "options": {
         "charmed": "Charmed アイコン",
@@ -258,6 +258,27 @@
         "downloadFailed": "ダウンロードに失敗しました。再試行してください。",
         "appliedToast": "壁紙を適用しました",
         "credit": "画像提供 wallhaven.cc · SFW のみ"
+      }
+    },
+    "inlineCodeStyle": {
+      "sectionTitle": "インラインコード配色",
+      "sectionDescription": "メッセージ内のインラインコードの文字色と背景色をカスタマイズします。プリセットはライト/ダークに自動対応し、カスタム色はモード別に保存されます。",
+      "previewLabel": "インラインコードのプレビュー",
+      "reset": "リセット",
+      "custom": "カスタム",
+      "perModeHint": "ライト / ダークモード別に保存",
+      "textColor": "文字色",
+      "bgColor": "背景色",
+      "invalidColor": "有効な CSS カラー値を入力してください（例: #a8431c または rgb(242 88 27 / 10%)）。",
+      "contrastOk": "コントラスト {ratio}:1（WCAG AA 適合）",
+      "contrastWarn": "コントラスト {ratio}:1（AA 4.5:1 未満）",
+      "presets": {
+        "fox": "フォックスオレンジ (Kettu)",
+        "openchamber": "OpenChamber グリーン",
+        "blue": "ソフトブルー",
+        "mint": "ミントティール",
+        "violet": "ソフトバイオレット",
+        "neutral": "ニュートラルグレー"
       }
     }
   },

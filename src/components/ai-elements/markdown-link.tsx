@@ -2,13 +2,20 @@
 
 import type { ComponentProps, MouseEvent, ReactNode } from "react"
 import { useCallback, useContext, useState } from "react"
-import { FileText, Globe, Mail, Phone, type LucideIcon } from "lucide-react"
+import {
+  FileText,
+  Folder,
+  Globe,
+  Mail,
+  Phone,
+  type LucideIcon,
+} from "lucide-react"
 import type { Components, LinkSafetyModalProps } from "streamdown"
 
 import { ReferenceBadge } from "@/components/chat/composer/badges/reference-badge"
 import { parseCodegReferenceUri } from "@/components/chat/composer/reference-uri"
+import { FileTypeIcon } from "@/components/files/file-type-icon"
 import { FileReferenceActions } from "@/components/message/file-reference-actions"
-import type { ReferenceAttrs } from "@/components/chat/composer/types"
 import { classifyResourceKind, type ResourceKind } from "@/lib/resource-kind"
 import { cn } from "@/lib/utils"
 import {
@@ -166,49 +173,33 @@ export function MarkdownLink({
 
   // A file reference — a `file://` uri (rewritten to a local path by
   // remark-file-uri-links before it reaches us) or a bare local path — renders
-  // as an inline file badge, visually matching the composer's `@`-file chips and
-  // the inline session/commit/agent badges above, while staying clickable: the
-  // same link-safety flow (`handleClick` → modal → `useOpenLinkOrFile`) opens it
-  // in the workspace file panel.
-  //
-  // Vertical centering happens in two steps:
-  //
-  // 1. Equalize with the bare `<ReferenceBadge>` span used for the
-  //    session/commit/agent badges above. A `<button>` inherits two metrics a
-  //    span never gets from Tailwind's preflight — `appearance: button` (a UA
-  //    inline strut) and `font: inherit`, which resets its `line-height` to the
-  //    message body's inherited value (the `text-sm` wrapper, ~20px) instead of
-  //    the badge's own tighter `leading-snug`. In WebKit (the macOS Tauri
-  //    webview) that taller, UA-strutted inline box pulls the badge low.
-  //    `appearance-none` + `leading-none` strip both so the button lays out like
-  //    the bare badge.
-  // 2. Lift onto the line's optical center. `align-middle` centers the chip on
-  //    the parent's x-height, which sits ~1.5px below the optical center of a
-  //    line that also carries ascenders, caps and full-height CJK glyphs — so
-  //    the chip still reads slightly low (most visible next to Chinese text).
-  //    A small upward `-translate-y` nudge (purely visual, no layout shift)
-  //    seats it on that optical center.
+  // in Kettu's inline file-link style: normal foreground ink, a subtle light
+  // bottom underline that darkens on hover (`.codeg-file-link`), and a leading
+  // file-type icon powered by Charmed Icons (falling back to monochrome lucide
+  // when the user selects the minimal icon theme). Clicking still routes
+  // through link-safety to open in the workspace file panel; right-clicking
+  // keeps `<FileReferenceActions>`.
   if (kind === "file") {
     // Hover text shows the path the opener will actually use, not the raw
     // sanitized href — a Windows path reaches us percent-encoded and
     // slash-prefixed (`/C:%5Crepo%5Ca.png`), which reads as a broken path.
-    // `ReferenceBadge` renders `uri` as its own title and uses it for nothing
-    // else, so both tooltips resolve from the same value. The `:line` suffix is
-    // re-appended because the parser splits it off into its own field.
+    // The `:line` suffix is re-appended because the parser splits it off into
+    // its own field.
     const target = parseLocalFileTarget(href)
+    const targetPath = target?.path ?? href
     const displayPath = target
       ? `${target.path}${target.line ? `:${target.line}` : ""}`
       : href
-    const fileData: ReferenceAttrs = {
-      refType: "file",
-      id: href,
-      label: nodeText(children) || href,
-      uri: displayPath,
-      meta: { fileKind: "file" },
-    }
+    const isDirectory = /[\\/]$/.test(targetPath)
+    const iconFilename = targetPath.replace(/[\\/]+$/, "") || displayPath
+    const labelContent =
+      children !== undefined && children !== null && children !== ""
+        ? children
+        : displayPath
+
     return (
       <>
-        {/* Right-clicking the badge opens its actions (reveal in file manager /
+        {/* Right-clicking the link opens its actions (reveal in file manager /
             copy paths); a left click still opens the file. */}
         <FileReferenceActions target={href}>
           <button
@@ -216,9 +207,26 @@ export function MarkdownLink({
             data-resource-kind="file"
             title={displayPath}
             onClick={handleClick}
-            className="inline-flex max-w-full -translate-y-[1.5px] cursor-pointer appearance-none items-center align-middle leading-none hover:opacity-80"
+            className={cn(
+              "wrap-anywhere mx-[0.12em] inline cursor-pointer appearance-none bg-transparent p-0 text-left align-baseline focus-visible:rounded-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              className
+            )}
           >
-            <ReferenceBadge data={fileData} />
+            <span data-file-link="" className="codeg-file-link">
+              {isDirectory ? (
+                <Folder
+                  aria-hidden="true"
+                  className="relative -top-[1px] mr-1 inline-block size-[1.05em] align-middle text-muted-foreground"
+                />
+              ) : (
+                <FileTypeIcon
+                  filename={iconFilename}
+                  fallbackIcon="file-text"
+                  className="relative -top-[1px] mr-1 inline-block size-[1.05em] align-middle"
+                />
+              )}
+              {labelContent}
+            </span>
           </button>
         </FileReferenceActions>
         {linkSafety.renderModal ? linkSafety.renderModal(modalProps) : null}

@@ -20,6 +20,7 @@
  */
 
 import { sanitizeCustomCss, sanitizeCustomTheme } from "./custom-style"
+import { sanitizeInlineCodeStyle } from "./inline-code-style"
 import { isLocalDesktop } from "./platform"
 import { getTransport } from "./transport"
 
@@ -38,6 +39,7 @@ export const SYNCED_APPEARANCE_KEYS = [
   "codeg-chat-content-width",
   "codeg-island-gap",
   "codeg-file-icon-theme",
+  "codeg-inline-code-style",
   "codeg-ui-font",
   "codeg-ui-font-custom",
   "codeg-ui-font-stack",
@@ -132,6 +134,13 @@ function clean(key: string, value: string): string | null {
   }
   if (key === "codeg-file-icon-theme") {
     return value === "charmed" || value === "minimal" ? value : null
+  }
+  if (key === "codeg-inline-code-style") {
+    try {
+      return JSON.stringify(sanitizeInlineCodeStyle(JSON.parse(value)))
+    } catch {
+      return null
+    }
   }
   if (key === "codeg-custom-css") {
     if (value === "") return value

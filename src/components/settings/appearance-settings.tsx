@@ -62,6 +62,7 @@ import { FontSettingsSection } from "./font-settings-section"
 import { useMobileUi } from "@/contexts/mobile-ui-context"
 import { WorkspaceBackgroundSection } from "./workspace-background-section"
 import { IslandGapSection } from "./island-gap-section"
+import { InlineCodeStyleSection } from "./inline-code-style-section"
 import { CustomStyleSection } from "./custom-style-section"
 import { ChatHtmlSettingsSection } from "./chat-html-settings"
 
@@ -442,6 +443,9 @@ export function AppearanceSettings() {
             </Select>
           </div>
         </section>
+
+        {/* ===== Inline code colors ===== */}
+        <InlineCodeStyleSection />
 
         {/* ===== Custom style (token overrides + free-form CSS) ===== */}
         <CustomStyleSection />

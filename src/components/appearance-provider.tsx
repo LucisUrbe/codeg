@@ -40,6 +40,7 @@ import {
   STORAGE_KEY_CHAT_CONTENT_WIDTH,
   STORAGE_KEY_ISLAND_GAP,
   STORAGE_KEY_FILE_ICON_THEME,
+  STORAGE_KEY_INLINE_CODE_STYLE,
   STORAGE_KEY_UI_FONT,
   STORAGE_KEY_UI_FONT_CUSTOM,
   STORAGE_KEY_UI_FONT_STACK,
@@ -120,6 +121,12 @@ import {
   readFileIconTheme,
   type FileIconTheme,
 } from "@/lib/file-icons/file-icon-theme"
+import {
+  applyInlineCodeColors,
+  parseStoredInlineCodeStyle,
+  sanitizeInlineCodeStyle,
+  type InlineCodeStyleConfig,
+} from "@/lib/inline-code-style"
 
 /** 缩放档位落到 <html>：rem 基准字号，外加无单位的 --ui-zoom，给要「去掉缩放」的地方
  *  用（画布板单位里的圆角，见 globals.css .canvas-board-units）。首帧由
@@ -157,6 +164,9 @@ type AppearanceContextValue = {
   /** 文件图标主题：charmed（内置 Charmed Icons）或 minimal（lucide 单色图标） */
   fileIconTheme: FileIconTheme
   setFileIconTheme: (theme: FileIconTheme) => void
+  /** 行内代码配色（按浅色/深色保存预设或自定义文字色/背景色） */
+  inlineCodeStyle: InlineCodeStyleConfig
+  setInlineCodeStyle: (config: InlineCodeStyleConfig) => void
   /**
    * 聊天内容宽度（100% 缩放下的 px，落到 CSS 时换成 rem，随缩放变化），
    * null = 内置默认（48rem）。拖拽手柄与外观设置页共用；set 会持久化并落到
@@ -479,6 +489,10 @@ export function AppearanceProvider({
   const [fileIconTheme, setFileIconThemeState] = useState<FileIconTheme>(() =>
     readFileIconTheme()
   )
+  const [inlineCodeStyle, setInlineCodeStyleState] =
+    useState<InlineCodeStyleConfig>(() =>
+      parseStoredInlineCodeStyle(readStored(STORAGE_KEY_INLINE_CODE_STYLE))
+    )
   useEffect(() => {
     if (chatAnimations) {
       document.documentElement.removeAttribute("data-chat-animations")
@@ -663,6 +677,10 @@ export function AppearanceProvider({
     persist(STORAGE_KEY_FILE_ICON_THEME, theme)
   }, [])
 
+  const setInlineCodeStyle = useCallback((config: InlineCodeStyleConfig) => {
+    setInlineCodeStyleState(sanitizeInlineCodeStyle(config))
+  }, [])
+
   const setChatContentWidth = useCallback((px: number | null) => {
     chatContentWidthRef.current = px
     setChatContentWidthState(px)
@@ -805,6 +823,15 @@ export function AppearanceProvider({
     STORAGE_KEY_CUSTOM_CSS,
     customCss,
     400
+  )
+  const inlineCodeStyleJson = useMemo(
+    () => JSON.stringify(inlineCodeStyle),
+    [inlineCodeStyle]
+  )
+  const resetInlineCodeStyleBaseline = useDebouncedPersist(
+    STORAGE_KEY_INLINE_CODE_STYLE,
+    inlineCodeStyleJson,
+    250
   )
 
   // 并发 reload 的代次守卫：只有最新一次请求的读结果被应用。避免旧读在更晚的
@@ -1029,6 +1056,15 @@ export function AppearanceProvider({
     )
   }, [customStyleSuppressed, customCssEnabled, customCss])
 
+  useEffect(() => {
+    applyInlineCodeColors(
+      document.documentElement,
+      inlineCodeStyle,
+      isDarkMode,
+      customStyleSuppressed
+    )
+  }, [inlineCodeStyle, isDarkMode, customStyleSuppressed])
+
   // 逃生舱其二：全局快捷键。挂在捕获阶段，这样即便用户的 CSS 把界面改到全不可见、
   // 或某个组件吞掉了冒泡，这一路依然能把自定义样式整体停用。
   const { shortcuts } = useShortcutSettings()
@@ -1183,6 +1219,11 @@ export function AppearanceProvider({
       if (e.key === STORAGE_KEY_FILE_ICON_THEME) {
         setFileIconThemeState(readFileIconTheme())
       }
+      if (e.key === STORAGE_KEY_INLINE_CODE_STYLE) {
+        const next = parseStoredInlineCodeStyle(e.newValue)
+        setInlineCodeStyleState(next)
+        resetInlineCodeStyleBaseline(JSON.stringify(next))
+      }
       if (e.key && FONT_KEYS.has(e.key)) {
         rehydrateFonts()
       }
@@ -1276,6 +1317,7 @@ export function AppearanceProvider({
     reloadWorkspaceBackgroundImage,
     resetCustomThemeBaseline,
     resetCustomCssBaseline,
+    resetInlineCodeStyleBaseline,
   ])
 
   return (
@@ -1289,6 +1331,8 @@ export function AppearanceProvider({
         setChatAnimations,
         fileIconTheme,
         setFileIconTheme,
+        inlineCodeStyle,
+        setInlineCodeStyle,
         chatContentWidth,
         setChatContentWidth,
         previewChatContentWidth: applyChatContentWidth,

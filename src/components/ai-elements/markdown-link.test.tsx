@@ -56,8 +56,13 @@ describe("MarkdownLink", () => {
 
     const button = screen.getByRole("button")
     expect(button).toHaveAttribute("data-resource-kind", kind)
-    // The lucide icon renders an inline svg before the link text.
-    expect(button.querySelector("svg")).not.toBeNull()
+    // File links render Charmed Icons (`<img>`) by default; other kinds render
+    // a lucide `<svg>`.
+    if (kind === "file") {
+      expect(button.querySelector("img")).not.toBeNull()
+    } else {
+      expect(button.querySelector("svg")).not.toBeNull()
+    }
   })
 
   it.each([["#section"], ["src/main.rs"], ["vscode://file/repo/src/app.ts"]])(
@@ -212,29 +217,48 @@ describe("MarkdownLink", () => {
     })
   })
 
-  describe("file reference badges", () => {
-    it("renders a file link as a clickable inline file badge", () => {
+  describe("file reference links", () => {
+    it("renders a file link with subtle underline and leading Charmed icon", () => {
       render(<MarkdownLink href="file:///repo/app.ts">app.ts</MarkdownLink>)
-      // Clickable: a button wraps the badge (opens in the workspace panel).
       const button = screen.getByRole("button")
       expect(button).toHaveAttribute("data-resource-kind", "file")
-      // …whose vertical-align is centered (mirrors ReferenceBadge), not baseline.
-      expect(button.className).toContain("align-middle")
-      // `appearance-none` + `leading-none` strip the button's UA strut and the
-      // inherited surrounding-text line-height so it lays out like the bare
-      // badge; `-translate-y` then lifts the chip from the x-height midline onto
-      // the line's optical center (WebKit/CJK otherwise read it low). See
-      // MarkdownLink's file branch.
-      expect(button.className).toContain("appearance-none")
-      expect(button.className).toContain("leading-none")
-      expect(button.className).toContain("-translate-y-[1.5px]")
-      // It reads as a file badge, matching the inline `@`-file chips.
-      const badge = screen.getByRole("img", { name: "file: app.ts" })
-      expect(badge).toHaveAttribute("data-reference-badge")
-      expect(badge).toHaveAttribute("data-ref-type", "file")
+      expect(button).toHaveAttribute("title", "/repo/app.ts")
+      const underline = button.querySelector("[data-file-link]")
+      expect(underline).not.toBeNull()
+      expect(underline).toHaveClass("codeg-file-link")
+      const icon = button.querySelector("img")
+      expect(icon).not.toBeNull()
+      expect(icon?.getAttribute("src")).toBe(
+        "/file-icons/charmed/typescript.svg"
+      )
+      expect(button).toHaveTextContent("app.ts")
     })
 
-    it("wraps the badge in the hover anchor that pops its file actions", () => {
+    it("resolves the Charmed icon from the target path even with custom label text", () => {
+      render(
+        <MarkdownLink href="file:///repo/build-module.sh:12">
+          构建脚本
+        </MarkdownLink>
+      )
+      const button = screen.getByRole("button")
+      const icon = button.querySelector("img")
+      expect(icon?.getAttribute("src")).toBe("/file-icons/charmed/shell.svg")
+      expect(button).toHaveTextContent("构建脚本")
+    })
+
+    it("falls back to lucide FileText when minimal icon theme is active", () => {
+      localStorage.setItem("codeg-file-icon-theme", "minimal")
+      try {
+        render(<MarkdownLink href="file:///repo/app.ts">app.ts</MarkdownLink>)
+        const button = screen.getByRole("button")
+        expect(button.querySelector("img")).toBeNull()
+        expect(button.querySelector(".lucide-file-text")).not.toBeNull()
+      } finally {
+        localStorage.removeItem("codeg-file-icon-theme")
+      }
+    })
+
+    it("wraps the file link in the hover anchor that pops its file actions", () => {
       const { container } = render(
         <MarkdownLink href="file:///repo/app.ts">app.ts</MarkdownLink>
       )
@@ -250,7 +274,7 @@ describe("MarkdownLink", () => {
       expect(container.querySelector("[data-file-actions]")).toBeNull()
     })
 
-    it("routes a file badge click through the link-safety modal hook", () => {
+    it("routes a file link click through the link-safety modal hook", () => {
       mocks.onLinkCheck.mockReturnValue(false)
 
       render(<MarkdownLink href="/repo/src/app.ts">app.ts</MarkdownLink>)

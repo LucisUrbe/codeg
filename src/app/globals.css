@@ -51,6 +51,12 @@
      --ui-zoom 是缩放档位的无单位倍数，由外观脚本写在 <html> 上。 */
   --app-radius: var(--radius);
 
+  /* 行内代码默认配色：Kettu 暖狐橙（WCAG AA ≥ 4.5:1），可在「设置 → 外观」切换为
+     OpenChamber 绿 / 其它预设或按浅色/深色独立自定义（预水合脚本与 AppearanceProvider
+     会通过行内样式覆盖这两个变量）。 */
+  --code-inline: #a8431c;
+  --bg-code-inline: rgb(242 88 27 / 10%);
+
   /* Workspace 背景图片：面板半透明度与磨砂强度。仅当 <html data-workspace-bg="on">
      时下方 .ws-surface* 规则才消费它们；未启用背景图时这些变量存在但无副作用。
      --ws-surface-alpha 由 inline 脚本 / AppearanceProvider 覆盖为用户设置。 */
@@ -1399,25 +1405,80 @@
   backdrop-filter: blur(var(--ws-surface-blur));
 }
 
+.dark {
+  --code-inline: #f2a27c;
+  --bg-code-inline: rgb(255 106 43 / 14%);
+}
+
+/* 对话中的文件链接（参考 Kettu .thread-link）：正文墨色 + 1px 浅色底线，悬停平滑加深，
+   用背景渐变 + box-decoration-break: clone 让长路径跨行折行时每行均有完整底线。 */
+@property --file-link-line {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
+.codeg-file-link {
+  --file-link-line: rgb(0 0 0 / 18%);
+  color: var(--foreground);
+  font-weight: 500;
+  text-decoration: none;
+  padding-bottom: 2px;
+  background-image: linear-gradient(
+    var(--file-link-line),
+    var(--file-link-line)
+  );
+  background-size: 100% 1px;
+  background-position: 0 100%;
+  background-repeat: no-repeat;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  transition:
+    color 150ms ease,
+    --file-link-line 150ms ease;
+}
+
+.dark .codeg-file-link {
+  --file-link-line: rgb(255 255 255 / 22%);
+}
+
+.codeg-file-link:hover,
+button:hover > .codeg-file-link,
+button:focus-visible > .codeg-file-link {
+  --file-link-line: var(--foreground);
+}
+
+/* 文件链接内部包裹反引号代码（如 [`README.md`](README.md)）时回归链接本身字色与底线，
+   避免在文件下划线内再叠一层彩色代码胶囊。 */
+[data-file-link] [data-streamdown="inline-code"] {
+  background-color: transparent;
+  color: inherit;
+  padding-inline: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 /* 内联代码全圆角 pill（与背景图无关，始终生效）：Streamdown 默认 rounded(小圆角)→改 rounded-full,
    与合并工具胶囊一致；略增左右内边距让 pill 两端不挤字；box-decoration-break: clone 提为常驻——
    inline-code 是行内元素，跨行折断时默认(slice)会把底色/ring/圆角当一个盒切开、断处露豁口，clone
    让每段行片各自成完整圆角 pill。属性选择器(unlayered)压过 streamdown 的 layered rounded/px-1.5。 */
 [data-streamdown="inline-code"] {
+  color: var(--code-inline);
+  background-color: var(--bg-code-inline);
   border-radius: var(--radius-4xl);
   padding-inline: 0.5rem;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
 
-/* 会话内联代码（Streamdown 的 inline-code，元素自带 bg-muted）：开图转半透明中性染色（不磨砂，
-   用户要真透出背景图），用 inset 1px ring 描出边界（纯色 var(--border)，不改盒模型、无回流，替代
-   磨砂提供分离）。组合式无 base 规则，关图零回归（bg-muted 原样保留）。代码块（code-block-body）
+/* 会话内联代码：开图时保持 --code-inline 字色并按消息面板不透明度混合 --bg-code-inline，
+   用 inset 1px ring 描出边界（纯色 var(--border)，不改盒模型、无回流）。代码块（code-block-body）
    有 shiki 底色，不在此列。 */
 [data-workspace-bg="on"] [data-streamdown="inline-code"] {
+  color: var(--code-inline);
   background-color: color-mix(
     in oklch,
-    var(--muted) calc(var(--ws-msg-alpha) * 100%),
+    var(--bg-code-inline) calc(var(--ws-msg-alpha) * 100%),
     transparent
   );
   box-shadow: inset 0 0 0 1px var(--border);
@@ -5332,7 +5393,6 @@ div.monaco-diff-editor.side-by-side .editor.modified {
    a bubble. The same on a card in the conversation, by its own steps. */
 :is(.pa-agent-bubble, [data-pa-surface])
   :is(
-    [data-streamdown="inline-code"],
     [data-streamdown="code-block"],
     [data-streamdown="mermaid-block"],
     [data-streamdown="code-block-header"]

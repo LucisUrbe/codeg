@@ -147,6 +147,25 @@ describe("adoptSyncedAppearance", () => {
     expect(stored.light).toEqual({ primary: "oklch(0.5 0.2 30)" })
   })
 
+  it("re-checks inline code style before adopting it", () => {
+    adoptSyncedAppearance({ "codeg-inline-code-style": "{not json" })
+    expect(window.localStorage.getItem("codeg-inline-code-style")).toBeNull()
+
+    adoptSyncedAppearance({
+      "codeg-inline-code-style": JSON.stringify({
+        light: { preset: "openchamber" },
+        dark: { preset: "bogus" },
+      }),
+    })
+    const stored = JSON.parse(
+      window.localStorage.getItem("codeg-inline-code-style") ?? "{}"
+    )
+    expect(stored).toEqual({
+      light: { preset: "openchamber" },
+      dark: { preset: "fox" },
+    })
+  })
+
   it("mirrors the adopted state back so the next snapshot carries it", async () => {
     adoptSyncedAppearance({ "codeg-theme-color": "red" })
     expect(call).not.toHaveBeenCalled()

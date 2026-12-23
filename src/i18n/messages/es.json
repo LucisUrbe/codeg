@@ -194,7 +194,7 @@
     },
     "fileIconTheme": {
       "sectionTitle": "Tema de iconos de archivo",
-      "sectionDescription": "Elige cómo se muestran los iconos de archivo en los árboles de archivos, las pestañas y las listas de diferencias.",
+      "sectionDescription": "Elige cómo se muestran los iconos de archivo en el árbol de archivos, pestañas, listas de cambios y enlaces de archivo del chat.",
       "label": "Tema de iconos",
       "options": {
         "charmed": "Iconos Charmed",
@@ -258,6 +258,27 @@
         "downloadFailed": "Error de descarga. Reinténtalo.",
         "appliedToast": "Fondo aplicado",
         "credit": "Imágenes de wallhaven.cc · solo SFW"
+      }
+    },
+    "inlineCodeStyle": {
+      "sectionTitle": "Colores de código en línea",
+      "sectionDescription": "Personaliza el color de texto y fondo del código en línea en los mensajes. Los preajustes combinan modo claro y oscuro; los colores personalizados se guardan por modo.",
+      "previewLabel": "Vista previa de código en línea",
+      "reset": "Restablecer",
+      "custom": "Personalizado",
+      "perModeHint": "Se guarda por separado para modo claro y oscuro",
+      "textColor": "Color de texto",
+      "bgColor": "Color de fondo",
+      "invalidColor": "Introduce un color CSS válido (p. ej. #a8431c o rgb(242 88 27 / 10%)).",
+      "contrastOk": "Contraste {ratio}:1 (WCAG AA)",
+      "contrastWarn": "Contraste {ratio}:1 (por debajo de AA 4.5:1)",
+      "presets": {
+        "fox": "Naranja Zorro (Kettu)",
+        "openchamber": "Verde OpenChamber",
+        "blue": "Azul suave",
+        "mint": "Verde menta",
+        "violet": "Violeta suave",
+        "neutral": "Gris neutro"
       }
     }
   },

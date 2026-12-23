@@ -16,6 +16,10 @@ import {
   persistFileIconTheme,
   readFileIconTheme,
 } from "@/lib/file-icons/file-icon-theme"
+import {
+  DEFAULT_INLINE_CODE_STYLE,
+  type InlineCodeStyleConfig,
+} from "@/lib/inline-code-style"
 
 export function useAppearance() {
   const ctx = useContext(AppearanceContext)
@@ -52,6 +56,20 @@ export function useFileIconTheme() {
   return {
     fileIconTheme: ctx ? ctx.fileIconTheme : readFileIconTheme(),
     setFileIconTheme: ctx?.setFileIconTheme ?? persistFileIconTheme,
+  }
+}
+
+const noopSetInlineCodeStyle: (config: InlineCodeStyleConfig) => void = () => {}
+
+/**
+ * 行内代码配色（按浅色/深色保存预设或自定义颜色）。在 Provider 之外回退为默认
+ * （Kettu 暖狐橙）且设置为空操作，不抛错。
+ */
+export function useInlineCodeStyle() {
+  const ctx = useContext(AppearanceContext)
+  return {
+    inlineCodeStyle: ctx ? ctx.inlineCodeStyle : DEFAULT_INLINE_CODE_STYLE,
+    setInlineCodeStyle: ctx?.setInlineCodeStyle ?? noopSetInlineCodeStyle,
   }
 }
 

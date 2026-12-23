@@ -194,7 +194,7 @@
     },
     "fileIconTheme": {
       "sectionTitle": "Tema de ícones de arquivo",
-      "sectionDescription": "Escolha como os ícones de arquivo aparecem em árvores de arquivos, abas e listas de diferenças.",
+      "sectionDescription": "Escolha como os ícones de arquivo aparecem na árvore de arquivos, abas, listas de diff e links de arquivo no chat.",
       "label": "Tema de ícones",
       "options": {
         "charmed": "Ícones Charmed",
@@ -258,6 +258,27 @@
         "downloadFailed": "Falha no download. Tente novamente.",
         "appliedToast": "Papel de parede aplicado",
         "credit": "Imagens de wallhaven.cc · apenas SFW"
+      }
+    },
+    "inlineCodeStyle": {
+      "sectionTitle": "Cores de código em linha",
+      "sectionDescription": "Personalize a cor do texto e do fundo de trechos de código em linha nas mensagens. As predefinições combinam modo claro e escuro; cores personalizadas são salvas por modo.",
+      "previewLabel": "Prévia de código em linha",
+      "reset": "Redefinir",
+      "custom": "Personalizado",
+      "perModeHint": "Salvo separadamente para modo claro e escuro",
+      "textColor": "Cor do texto",
+      "bgColor": "Cor do fundo",
+      "invalidColor": "Informe uma cor CSS válida (ex.: #a8431c ou rgb(242 88 27 / 10%)).",
+      "contrastOk": "Contraste {ratio}:1 (WCAG AA)",
+      "contrastWarn": "Contraste {ratio}:1 (abaixo de AA 4.5:1)",
+      "presets": {
+        "fox": "Laranja Raposa (Kettu)",
+        "openchamber": "Verde OpenChamber",
+        "blue": "Azul suave",
+        "mint": "Verde menta",
+        "violet": "Violeta suave",
+        "neutral": "Cinza neutro"
       }
     }
   },

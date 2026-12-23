@@ -194,7 +194,7 @@
     },
     "fileIconTheme": {
       "sectionTitle": "파일 아이콘 테마",
-      "sectionDescription": "파일 트리, 파일 탭, 차이 목록에서 파일 아이콘이 표시되는 방식을 선택합니다.",
+      "sectionDescription": "파일 트리, 파일 탭, 변경 목록 및 대화 파일 링크에서 파일 아이콘이 표시되는 스타일을 선택합니다.",
       "label": "아이콘 테마",
       "options": {
         "charmed": "Charmed 아이콘",
@@ -258,6 +258,27 @@
         "downloadFailed": "다운로드에 실패했습니다. 다시 시도해 주세요.",
         "appliedToast": "배경화면이 적용되었습니다",
         "credit": "이미지 제공 wallhaven.cc · SFW만 표시"
+      }
+    },
+    "inlineCodeStyle": {
+      "sectionTitle": "인라인 코드 색상",
+      "sectionDescription": "메시지 내 인라인 코드의 글자색과 배경색을 설정합니다. 기본 프리셋은 라이트/다크 모드를 자동 지원하며 사용자 지정 색상은 모드별로 저장됩니다.",
+      "previewLabel": "인라인 코드 미리보기",
+      "reset": "기본값 복원",
+      "custom": "사용자 지정",
+      "perModeHint": "라이트 / 다크 모드별 독립 저장",
+      "textColor": "글자 색상",
+      "bgColor": "배경 색상",
+      "invalidColor": "유효한 CSS 색상 값을 입력하세요 (예: #a8431c 또는 rgb(242 88 27 / 10%)).",
+      "contrastOk": "대비 {ratio}:1 (WCAG AA 충족)",
+      "contrastWarn": "대비 {ratio}:1 (AA 4.5:1 미만)",
+      "presets": {
+        "fox": "폭스 오렌지 (Kettu)",
+        "openchamber": "OpenChamber 그린",
+        "blue": "소프트 블루",
+        "mint": "민트 틸",
+        "violet": "소프트 바이올렛",
+        "neutral": "뉴트럴 그레이"
       }
     }
   },

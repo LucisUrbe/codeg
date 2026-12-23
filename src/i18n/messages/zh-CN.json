@@ -194,7 +194,7 @@
     },
     "fileIconTheme": {
       "sectionTitle": "文件图标主题",
-      "sectionDescription": "选择文件树、文件标签页和差异列表中文件图标的显示样式。",
+      "sectionDescription": "选择文件树、文件标签页、差异列表及对话文件链接中文件图标的显示样式。",
       "label": "图标主题",
       "options": {
         "charmed": "Charmed 图标",
@@ -258,6 +258,27 @@
         "downloadFailed": "下载失败，请重试。",
         "appliedToast": "壁纸已应用",
         "credit": "图片来源 wallhaven.cc · 仅 SFW 内容"
+      }
+    },
+    "inlineCodeStyle": {
+      "sectionTitle": "行内代码配色",
+      "sectionDescription": "覆盖消息中行内代码片段的文字色与背景色。内置预设自动配对浅色/深色，自定义配色按浅色/深色独立保存。",
+      "previewLabel": "行内代码预览",
+      "reset": "恢复默认",
+      "custom": "自定义",
+      "perModeHint": "按浅色 / 深色模式独立保存",
+      "textColor": "文字颜色",
+      "bgColor": "背景颜色",
+      "invalidColor": "请输入合法的 CSS 颜色值（如 #a8431c 或 rgb(242 88 27 / 10%)）。",
+      "contrastOk": "对比度 {ratio}:1（符合 WCAG AA）",
+      "contrastWarn": "对比度 {ratio}:1（低于 AA 4.5:1）",
+      "presets": {
+        "fox": "暖狐橙 (Kettu)",
+        "openchamber": "OpenChamber 绿",
+        "blue": "柔和蓝",
+        "mint": "薄荷青",
+        "violet": "柔紫",
+        "neutral": "中性灰"
       }
     }
   },

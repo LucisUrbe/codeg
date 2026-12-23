@@ -20,6 +20,9 @@ vi.mock("./font-settings-section", () => ({
 vi.mock("./custom-style-section", () => ({
   CustomStyleSection: () => <div data-testid="custom-style-section" />,
 }))
+vi.mock("./inline-code-style-section", () => ({
+  InlineCodeStyleSection: () => <div data-testid="inline-code-style-section" />,
+}))
 vi.mock("./chat-html-settings", () => ({
   ChatHtmlSettingsSection: () => <div data-testid="chat-html-section" />,
 }))
@@ -68,6 +71,7 @@ describe("AppearanceSettings on the desktop and the phone", () => {
     expect(
       screen.getByRole("heading", { name: "Chat animations" })
     ).toBeInTheDocument()
+    expect(screen.getByTestId("inline-code-style-section")).toBeInTheDocument()
     expect(screen.getByTestId("custom-style-section")).toBeInTheDocument()
     expect(screen.getByTestId("font-section")).toBeInTheDocument()
   })

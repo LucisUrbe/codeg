@@ -51,6 +51,7 @@ pub const APPEARANCE_STORAGE_KEYS: &[&str] = &[
     "codeg-chat-content-width",
     "codeg-island-gap",
     "codeg-file-icon-theme",
+    "codeg-inline-code-style",
     "codeg-ui-font",
     "codeg-ui-font-custom",
     "codeg-ui-font-stack",

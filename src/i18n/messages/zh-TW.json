@@ -194,7 +194,7 @@
     },
     "fileIconTheme": {
       "sectionTitle": "檔案圖示主題",
-      "sectionDescription": "選擇檔案樹、檔案標籤頁和差異清單中檔案圖示的顯示樣式。",
+      "sectionDescription": "選擇檔案樹、檔案分頁、差異清單與對話檔案連結中檔案圖示的顯示樣式。",
       "label": "圖示主題",
       "options": {
         "charmed": "Charmed 圖示",
@@ -258,6 +258,27 @@
         "downloadFailed": "下載失敗，請重試。",
         "appliedToast": "桌布已套用",
         "credit": "圖片來源 wallhaven.cc · 僅 SFW 內容"
+      }
+    },
+    "inlineCodeStyle": {
+      "sectionTitle": "行內程式碼配色",
+      "sectionDescription": "自訂訊息中行內程式碼片段的文字色與背景色。內建預設自動配對淺色/深色，自訂配色依淺色/深色獨立儲存。",
+      "previewLabel": "行內程式碼預覽",
+      "reset": "重設預設",
+      "custom": "自訂",
+      "perModeHint": "依淺色 / 深色模式獨立儲存",
+      "textColor": "文字顏色",
+      "bgColor": "背景顏色",
+      "invalidColor": "請輸入有效的 CSS 顏色值（例如 #a8431c 或 rgb(242 88 27 / 10%)）。",
+      "contrastOk": "對比度 {ratio}:1（符合 WCAG AA）",
+      "contrastWarn": "對比度 {ratio}:1（低於 AA 4.5:1）",
+      "presets": {
+        "fox": "暖狐橙 (Kettu)",
+        "openchamber": "OpenChamber 綠",
+        "blue": "柔和藍",
+        "mint": "薄荷青",
+        "violet": "柔紫",
+        "neutral": "中性灰"
       }
     }
   },

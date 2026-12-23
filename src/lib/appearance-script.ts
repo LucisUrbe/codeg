@@ -6,6 +6,10 @@ import {
   SAFE_STYLE_QUERY_PARAM,
   TOKEN_VALUE_PATTERN_SOURCE,
 } from "./custom-style"
+import {
+  DEFAULT_INLINE_CODE_PRESET,
+  INLINE_CODE_PRESET_MAP,
+} from "./inline-code-style"
 import { THEME_COLOR_DARK, THEME_COLOR_LIGHT } from "./theme-color"
 import { detectEnvironment } from "./transport/detect"
 
@@ -52,6 +56,10 @@ export const STORAGE_KEY_ISLAND_GAP = "codeg-island-gap"
 // 文件图标主题：文件树、文件标签页与差异列表中的图标样式。
 // 缺省为 charmed（随包内置的 Charmed Icons）。
 export const STORAGE_KEY_FILE_ICON_THEME = "codeg-file-icon-theme"
+
+// 行内代码配色（JSON：`{ light, dark }`，按明暗保存预设或自定义 fg/bg）。
+// 缺省为 fox（Kettu 暖狐橙，由 globals.css 提供默认变量）；需预水合，避免首帧闪色。
+export const STORAGE_KEY_INLINE_CODE_STYLE = "codeg-inline-code-style"
 
 // 字体偏好（界面 / 编辑器 / 终端）。
 // 只有界面字体需要 *_STACK（已解析的 CSS font-family 栈），供 inline 脚本零依赖地
@@ -325,6 +333,37 @@ const SCRIPT = `
         }
       } catch (e) {
         // 主题 JSON 损坏时静默走基底预设
+      }
+    }
+
+    // 行内代码配色：预水合写入 --code-inline / --bg-code-inline，避免首屏从默认
+    // 暖狐橙跳变到用户选择的配色（如 OpenChamber 绿或自定义色）。默认预设由 globals.css
+    // 兜底，不额外写行内样式。逃生舱同样跳过。
+    if (!styleOff) {
+      try {
+        var rawInlineCode = localStorage.getItem("${STORAGE_KEY_INLINE_CODE_STYLE}");
+        if (rawInlineCode) {
+          var icCfg = JSON.parse(rawInlineCode);
+          var icMode = isDark ? "dark" : "light";
+          var icEntry = icCfg && typeof icCfg === "object" ? icCfg[icMode] : null;
+          if (icEntry && typeof icEntry === "object" && icEntry.preset && icEntry.preset !== "${DEFAULT_INLINE_CODE_PRESET}") {
+            var IC_PRESETS = ${JSON.stringify(INLINE_CODE_PRESET_MAP)};
+            var IC_VALUE_RE = new RegExp(${JSON.stringify(TOKEN_VALUE_PATTERN_SOURCE)});
+            var icFg = null;
+            var icBg = null;
+            if (icEntry.preset === "custom") {
+              if (typeof icEntry.fg === "string" && IC_VALUE_RE.test(icEntry.fg.trim())) icFg = icEntry.fg.trim();
+              if (typeof icEntry.bg === "string" && IC_VALUE_RE.test(icEntry.bg.trim())) icBg = icEntry.bg.trim();
+            } else if (Object.prototype.hasOwnProperty.call(IC_PRESETS, icEntry.preset)) {
+              icFg = IC_PRESETS[icEntry.preset][icMode].fg;
+              icBg = IC_PRESETS[icEntry.preset][icMode].bg;
+            }
+            if (icFg) document.documentElement.style.setProperty("--code-inline", icFg);
+            if (icBg) document.documentElement.style.setProperty("--bg-code-inline", icBg);
+          }
+        }
+      } catch (e) {
+        // 配置损坏时静默走默认配色
       }
     }
 

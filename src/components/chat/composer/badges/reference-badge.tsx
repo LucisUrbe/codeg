@@ -1,7 +1,6 @@
 import {
   Bot,
   Command,
-  FileText,
   Folder,
   GitCommit,
   Hash,
@@ -12,6 +11,7 @@ import type { ReactNode } from "react"
 
 import { AgentIcon } from "@/components/agent-icon"
 import { AssistantAvatar } from "@/components/assistants/assistant-avatar"
+import { FileTypeIcon } from "@/components/files/file-type-icon"
 import { BotAvatar } from "@/components/personal-agent/bot-avatar"
 import { followPersonalAgentLink } from "@/lib/personal-agent-notify"
 import { type AgentType, type RosterEntry } from "@/lib/types"
@@ -101,7 +101,11 @@ export function ReferenceIcon({
         meta?.fileKind === "dir" ? (
           <Folder className={ICON_CLASS} />
         ) : (
-          <FileText className={ICON_CLASS} />
+          <FileTypeIcon
+            filename={data.uri || data.label || data.id}
+            fallbackIcon="file-text"
+            className={ICON_CLASS}
+          />
         )
       break
     case "agent": {
@@ -329,7 +333,15 @@ function BadgeChip({
           </span>
         </span>
       ) : (
-        <span className="truncate">{data.label || data.id}</span>
+        <span
+          className={cn(
+            "truncate",
+            data.refType === "file" &&
+              "underline decoration-current/25 underline-offset-3"
+          )}
+        >
+          {data.label || data.id}
+        </span>
       )}
     </span>
   )

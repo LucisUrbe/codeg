@@ -57,7 +57,7 @@ describe("ReferenceBadge", () => {
     expect(badge).not.toHaveClass("align-baseline")
   })
 
-  it("colors a file reference blue with no background or border", () => {
+  it("colors a file reference blue with no background or border, Charmed icon, and subtle underline", () => {
     const { container } = render(
       <ReferenceBadge data={ref({ refType: "file", label: "app.ts" })} />
     )
@@ -67,7 +67,23 @@ describe("ReferenceBadge", () => {
     expect(badge).toHaveClass("text-blue-700")
     expect(badge.className).not.toMatch(/\bbg-/)
     expect(badge.className).not.toMatch(/\bborder\b/)
-    expect(container.querySelector(".lucide-file-text")).not.toBeNull()
+    const icon = container.querySelector("img")
+    expect(icon).not.toBeNull()
+    expect(icon?.getAttribute("src")).toBe("/file-icons/charmed/typescript.svg")
+    expect(container.querySelector(".underline")).not.toBeNull()
+  })
+
+  it("falls back to lucide file-text icon in minimal file icon theme", () => {
+    localStorage.setItem("codeg-file-icon-theme", "minimal")
+    try {
+      const { container } = render(
+        <ReferenceBadge data={ref({ refType: "file", label: "app.ts" })} />
+      )
+      expect(container.querySelector("img")).toBeNull()
+      expect(container.querySelector(".lucide-file-text")).not.toBeNull()
+    } finally {
+      localStorage.removeItem("codeg-file-icon-theme")
+    }
   })
 
   it("colors a session reference emerald with the conversation glyph", () => {

@@ -194,7 +194,7 @@
     },
     "fileIconTheme": {
       "sectionTitle": "Thème des icônes de fichiers",
-      "sectionDescription": "Choisissez l’apparence des icônes de fichiers dans les arborescences, les onglets et les listes de différences.",
+      "sectionDescription": "Choisissez le style des icônes de fichiers dans l’arborescence, les onglets, les listes de diff et les liens de fichiers du chat.",
       "label": "Thème d’icônes",
       "options": {
         "charmed": "Icônes Charmed",
@@ -258,6 +258,27 @@
         "downloadFailed": "Échec du téléchargement. Veuillez réessayer.",
         "appliedToast": "Fond d'écran appliqué",
         "credit": "Images de wallhaven.cc · SFW uniquement"
+      }
+    },
+    "inlineCodeStyle": {
+      "sectionTitle": "Couleurs du code en ligne",
+      "sectionDescription": "Personnalisez la couleur du texte et de l’arrière-plan du code en ligne dans les messages. Les préréglages s’adaptent au mode clair/sombre ; les couleurs personnalisées sont enregistrées par mode.",
+      "previewLabel": "Aperçu du code en ligne",
+      "reset": "Réinitialiser",
+      "custom": "Personnalisé",
+      "perModeHint": "Enregistré séparément pour les modes clair et sombre",
+      "textColor": "Couleur du texte",
+      "bgColor": "Couleur d’arrière-plan",
+      "invalidColor": "Saisissez une couleur CSS valide (ex. #a8431c ou rgb(242 88 27 / 10%)).",
+      "contrastOk": "Contraste {ratio}:1 (WCAG AA)",
+      "contrastWarn": "Contraste {ratio}:1 (sous AA 4.5:1)",
+      "presets": {
+        "fox": "Orange Renard (Kettu)",
+        "openchamber": "Vert OpenChamber",
+        "blue": "Bleu doux",
+        "mint": "Menthe sarcelle",
+        "violet": "Violet doux",
+        "neutral": "Gris neutre"
       }
     }
   },

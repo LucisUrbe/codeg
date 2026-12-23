@@ -194,7 +194,7 @@
     },
     "fileIconTheme": {
       "sectionTitle": "File icon theme",
-      "sectionDescription": "Choose how file icons appear in file trees, file tabs, and diff lists.",
+      "sectionDescription": "Choose how file icons appear in file trees, file tabs, diff lists, and chat file links.",
       "label": "Icon theme",
       "options": {
         "charmed": "Charmed Icons",
@@ -258,6 +258,27 @@
         "downloadFailed": "Download failed. Please retry.",
         "appliedToast": "Wallpaper applied",
         "credit": "Images from wallhaven.cc · SFW only"
+      }
+    },
+    "inlineCodeStyle": {
+      "sectionTitle": "Inline code colors",
+      "sectionDescription": "Customize the text and background color of inline code snippets in messages. Built-in presets pair light and dark shades; custom colors are saved per mode.",
+      "previewLabel": "Inline code preview",
+      "reset": "Reset",
+      "custom": "Custom",
+      "perModeHint": "Saved separately for light and dark mode",
+      "textColor": "Text color",
+      "bgColor": "Background color",
+      "invalidColor": "Enter a valid CSS color value (e.g. #a8431c or rgb(242 88 27 / 10%)).",
+      "contrastOk": "Contrast {ratio}:1 (WCAG AA)",
+      "contrastWarn": "Contrast {ratio}:1 (below AA 4.5:1)",
+      "presets": {
+        "fox": "Fox Orange (Kettu)",
+        "openchamber": "OpenChamber Green",
+        "blue": "Soft Blue",
+        "mint": "Mint Teal",
+        "violet": "Soft Violet",
+        "neutral": "Neutral Gray"
       }
     }
   },

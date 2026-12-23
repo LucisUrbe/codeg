@@ -8,6 +8,7 @@ import {
   STORAGE_KEY_CUSTOM_STYLE_SUSPENDED,
   STORAGE_KEY_CUSTOM_THEME,
   STORAGE_KEY_CUSTOM_THEME_ENABLED,
+  STORAGE_KEY_INLINE_CODE_STYLE,
   STORAGE_KEY_ISLAND_GAP,
   STORAGE_KEY_THEME_COLOR,
   STORAGE_KEY_ZOOM_LEVEL,
@@ -410,5 +411,51 @@ describe("engineIgnoresFixedBackground", () => {
     stubNavigator(MAC_SAFARI, 5)
     ;(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {}
     expect(engineIgnoresFixedBackground()).toBe(false)
+  })
+})
+
+describe("APPEARANCE_INIT_SCRIPT — inline code style", () => {
+  it("applies preset colors for the resolved light/dark mode before paint", () => {
+    localStorage.setItem("theme", "dark")
+    localStorage.setItem(
+      STORAGE_KEY_INLINE_CODE_STYLE,
+      JSON.stringify({
+        light: { preset: "openchamber" },
+        dark: { preset: "openchamber" },
+      })
+    )
+
+    runInitScript()
+
+    expect(
+      document.documentElement.style.getPropertyValue("--code-inline")
+    ).toBe("#99b985")
+    expect(
+      document.documentElement.style.getPropertyValue("--bg-code-inline")
+    ).toBe("rgb(153 185 133 / 14%)")
+  })
+
+  it("applies valid custom colors and skips unsafe values", () => {
+    localStorage.setItem("theme", "light")
+    localStorage.setItem(
+      STORAGE_KEY_INLINE_CODE_STYLE,
+      JSON.stringify({
+        light: {
+          preset: "custom",
+          fg: "#32613c",
+          bg: "red; } body { display: none } .x {",
+        },
+        dark: { preset: "fox" },
+      })
+    )
+
+    runInitScript()
+
+    expect(
+      document.documentElement.style.getPropertyValue("--code-inline")
+    ).toBe("#32613c")
+    expect(
+      document.documentElement.style.getPropertyValue("--bg-code-inline")
+    ).toBe("")
   })
 })

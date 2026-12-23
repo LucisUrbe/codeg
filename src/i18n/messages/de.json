@@ -194,7 +194,7 @@
     },
     "fileIconTheme": {
       "sectionTitle": "Dateisymbol-Design",
-      "sectionDescription": "Wähle, wie Dateisymbole in Dateibäumen, Datei-Tabs und Diff-Listen angezeigt werden.",
+      "sectionDescription": "Wähle, wie Dateisymbole im Dateibaum, in Datei-Tabs, Diff-Listen und Dateilinks im Chat angezeigt werden.",
       "label": "Symbol-Design",
       "options": {
         "charmed": "Charmed-Symbole",
@@ -258,6 +258,27 @@
         "downloadFailed": "Download fehlgeschlagen. Bitte erneut versuchen.",
         "appliedToast": "Hintergrund angewendet",
         "credit": "Bilder von wallhaven.cc · nur SFW"
+      }
+    },
+    "inlineCodeStyle": {
+      "sectionTitle": "Inline-Code-Farben",
+      "sectionDescription": "Passe Text- und Hintergrundfarbe von Inline-Code in Nachrichten an. Voreinstellungen passen sich hell und dunkel an; benutzerdefinierte Farben werden pro Modus gespeichert.",
+      "previewLabel": "Inline-Code-Vorschau",
+      "reset": "Zurücksetzen",
+      "custom": "Benutzerdefiniert",
+      "perModeHint": "Getrennt für Hell- und Dunkelmodus gespeichert",
+      "textColor": "Textfarbe",
+      "bgColor": "Hintergrundfarbe",
+      "invalidColor": "Gib einen gültigen CSS-Farbwert ein (z. B. #a8431c oder rgb(242 88 27 / 10%)).",
+      "contrastOk": "Kontrast {ratio}:1 (WCAG AA)",
+      "contrastWarn": "Kontrast {ratio}:1 (unter AA 4.5:1)",
+      "presets": {
+        "fox": "Fuchs-Orange (Kettu)",
+        "openchamber": "OpenChamber-Grün",
+        "blue": "Sanftes Blau",
+        "mint": "Mint-Türkis",
+        "violet": "Sanftes Violett",
+        "neutral": "Neutralgrau"
       }
     }
   },
