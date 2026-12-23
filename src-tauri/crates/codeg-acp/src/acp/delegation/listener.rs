@@ -1626,6 +1626,7 @@ impl DelegationListener {
         let working_dir = requested_working_dir
             .clone()
             .or_else(|| Some(entry.working_dir.to_string_lossy().to_string()));
+        let overrides = parse_delegation_overrides(&req.input);
 
         let delegation_req = DelegationRequest {
             parent_connection_id: req.parent_connection_id,
@@ -1637,6 +1638,7 @@ impl DelegationListener {
             requested_working_dir,
             external_handle: req.external_handle,
             assistant,
+            overrides,
             asked: Some(asked),
         };
         self.broker.start_delegation(delegation_req).await
@@ -1649,6 +1651,49 @@ impl DelegationListener {
             &assistant_not_found_message(asked, &roster),
         )
     }
+}
+
+const MAX_OVERRIDE_CONFIG_ENTRIES: usize = 32;
+const MAX_OVERRIDE_KV_BYTES: usize = 256;
+
+fn valid_override_str(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > MAX_OVERRIDE_KV_BYTES
+        || trimmed.chars().any(|c| c.is_control())
+    {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+fn parse_delegation_overrides(
+    input: &serde_json::Value,
+) -> Option<codeg_protocol::acp::delegation::types::AgentDelegationDefaults> {
+    let mode_id = input
+        .get("mode_id")
+        .and_then(|v| v.as_str())
+        .and_then(valid_override_str);
+    let mut config_values = std::collections::BTreeMap::new();
+    if let Some(map) = input.get("config_values").and_then(|v| v.as_object()) {
+        for (raw_k, raw_v) in map {
+            if config_values.len() >= MAX_OVERRIDE_CONFIG_ENTRIES {
+                break;
+            }
+            let Some(k) = valid_override_str(raw_k) else {
+                continue;
+            };
+            let Some(v) = raw_v.as_str().and_then(valid_override_str) else {
+                continue;
+            };
+            config_values.insert(k, v);
+        }
+    }
+    let overrides = codeg_protocol::acp::delegation::types::AgentDelegationDefaults {
+        mode_id,
+        config_values,
+    };
+    (!overrides.is_empty()).then_some(overrides)
 }
 
 /// Serialize a [`DelegationTaskReport`] into a [`BrokerResponse`] for the wire.
@@ -2822,6 +2867,7 @@ mod tests {
                 requested_working_dir: None,
                 external_handle: None,
                 assistant: None,
+                overrides: None,
                 asked: None,
             })
             .await;
@@ -2978,6 +3024,7 @@ mod tests {
                         requested_working_dir: None,
                         external_handle: None,
                         assistant: None,
+                        overrides: None,
                         asked: None,
                     })
                     .await
@@ -3083,6 +3130,7 @@ mod tests {
                 requested_working_dir: None,
                 external_handle: None,
                 assistant: None,
+                overrides: None,
                 asked: None,
             })
             .await;
@@ -3138,6 +3186,7 @@ mod tests {
                 requested_working_dir: None,
                 external_handle: None,
                 assistant: None,
+                overrides: None,
                 asked: None,
             })
             .await;
@@ -3294,6 +3343,7 @@ mod tests {
                     requested_working_dir: None,
                     external_handle: Some("h-1".into()),
                     assistant: None,
+                    overrides: None,
                     asked: None,
                 };
                 broker.handle_request(req).await

@@ -236,6 +236,12 @@ pub struct DelegationRequest {
     /// child runs on its options and brief.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assistant: Option<DelegationAssistant>,
+    /// Per-call mode / ACP config overrides supplied via
+    /// `delegate_to_agent(mode_id, config_values)` (e.g. from a configured `@`
+    /// mention). Layered over per-agent `agent_defaults`; ignored when
+    /// `assistant` is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overrides: Option<AgentDelegationDefaults>,
     /// The target exactly as the call's arguments named it — the raw `bot`,
     /// the raw `assistant_id`, or the agent — which the lifecycle keys the
     /// call by too: never the assistant it was resolved to.

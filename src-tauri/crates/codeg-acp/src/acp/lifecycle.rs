@@ -4626,6 +4626,7 @@ mod tests {
             requested_working_dir: None,
             external_handle: None,
             assistant: None,
+            overrides: None,
             asked: None,
         }
     }

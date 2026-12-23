@@ -944,17 +944,31 @@ fn running_ack(
 /// keeps the agent's own value. Any other child takes the per-agent defaults.
 fn launch_preferences(
     assistant: Option<&DelegationAssistant>,
+    call_overrides: Option<&AgentDelegationDefaults>,
+    turn_fallback: Option<&AgentDelegationDefaults>,
     defaults: Option<&AgentDelegationDefaults>,
 ) -> (Option<String>, BTreeMap<String, String>) {
-    match assistant {
-        Some(a) => (
+    if let Some(a) = assistant {
+        return (
             a.agent_options.mode_id.clone(),
             a.agent_options.config_values.clone(),
-        ),
-        None => defaults
-            .map(|d| (d.mode_id.clone(), d.config_values.clone()))
-            .unwrap_or((None, BTreeMap::new())),
+        );
     }
+    let (mut mode_id, mut config_values) = defaults
+        .map(|d| (d.mode_id.clone(), d.config_values.clone()))
+        .unwrap_or((None, BTreeMap::new()));
+    let active_override = call_overrides
+        .filter(|ov| !ov.is_empty())
+        .or_else(|| turn_fallback.filter(|ov| !ov.is_empty()));
+    if let Some(ov) = active_override {
+        if let Some(mode) = ov.mode_id.as_ref() {
+            mode_id = Some(mode.clone());
+        }
+        for (k, v) in &ov.config_values {
+            config_values.insert(k.clone(), v.clone());
+        }
+    }
+    (mode_id, config_values)
 }
 
 /// Cap on the free-form `reason` a `resume_delegation` call may carry into the
@@ -1611,6 +1625,8 @@ const CLAIM_POLL_ATTEMPTS: usize = 200;
 /// hosts that never announce identity-less calls at zero cost.
 const IDENTITYLESS_RENAME_POLL_ATTEMPTS: usize = 30;
 
+type TurnRouteOverridesMap = HashMap<String, Vec<(AgentType, AgentDelegationDefaults)>>;
+
 /// The broker is intentionally `Clone` (cheap — only `Arc`s inside) so
 /// listener/handler code can hand copies to spawned tasks without lifetime
 /// gymnastics.
@@ -1648,6 +1664,11 @@ pub struct DelegationBroker {
     tool_calls: Arc<ToolCallTracker>,
     pre_canceled_handles: Arc<PreCanceledHandles>,
     config: Arc<Mutex<DelegationConfig>>,
+    /// Per-parent-connection configured `@` agent routes captured from the
+    /// latest outgoing user prompt, used as an unambiguous fallback if the
+    /// parent LLM calls `delegate_to_agent` without repeating `mode_id` /
+    /// `config_values`.
+    turn_route_overrides: Arc<Mutex<TurnRouteOverridesMap>>,
     /// Woken after every terminal `record_completed` so a `get_delegation_status`
     /// long-poll wakes the instant its task finishes instead of busy-polling.
     result_notify: Arc<Notify>,
@@ -1710,6 +1731,7 @@ impl DelegationBroker {
             tool_calls: Arc::new(ToolCallTracker::default()),
             pre_canceled_handles: Arc::new(PreCanceledHandles::default()),
             config: Arc::new(Mutex::new(DelegationConfig::default())),
+            turn_route_overrides: Arc::new(Mutex::new(HashMap::new())),
             result_notify: Arc::new(Notify::new()),
             block_resurface: BLOCK_RESURFACE_INTERVAL,
         }
@@ -1762,6 +1784,56 @@ impl DelegationBroker {
             .by_legacy_id(legacy_id)
             .await
             .map(|a| (a.agent_type, a.into()))
+    }
+
+    /// Record the configured `@` agent overrides present in the latest user
+    /// prompt on `parent_connection_id`. Replaces any previous turn's table so
+    /// an earlier turn's mention can never leak into the next turn.
+    pub async fn set_turn_route_overrides(
+        &self,
+        parent_connection_id: &str,
+        routes: Vec<(AgentType, AgentDelegationDefaults)>,
+    ) {
+        let mut guard = self.turn_route_overrides.lock().await;
+        if routes.is_empty() {
+            guard.remove(parent_connection_id);
+        } else {
+            guard.insert(parent_connection_id.to_string(), routes);
+        }
+    }
+
+    /// Clear any cached turn route overrides for `parent_connection_id`.
+    pub async fn clear_turn_route_overrides(&self, parent_connection_id: &str) {
+        self.turn_route_overrides
+            .lock()
+            .await
+            .remove(parent_connection_id);
+    }
+
+    /// Return the turn's configured override for `agent_type` only when there
+    /// is exactly one distinct non-empty override set for that agent in the
+    /// latest prompt — never guessing when multiple conflicting configs exist.
+    async fn resolve_unambiguous_turn_override(
+        &self,
+        parent_connection_id: &str,
+        agent_type: AgentType,
+    ) -> Option<AgentDelegationDefaults> {
+        let guard = self.turn_route_overrides.lock().await;
+        let entries = guard.get(parent_connection_id)?;
+        let mut unique: Vec<&AgentDelegationDefaults> = Vec::new();
+        for (ty, ov) in entries {
+            if *ty != agent_type || ov.is_empty() {
+                continue;
+            }
+            if !unique.contains(&ov) {
+                unique.push(ov);
+            }
+        }
+        if unique.len() == 1 {
+            Some(unique[0].clone())
+        } else {
+            None
+        }
     }
 
     /// Every assistant a delegation may run as right now, for the companion's
@@ -2808,8 +2880,18 @@ impl DelegationBroker {
         // agent's own value). Otherwise pull the per-agent overrides from the
         // broker config (defaults to empty). Cloning is cheap — at most one
         // Option<String> and a small BTreeMap, consumed by value.
+        let turn_fallback = if req.assistant.is_none()
+            && req.overrides.as_ref().is_none_or(AgentDelegationDefaults::is_empty)
+        {
+            self.resolve_unambiguous_turn_override(&req.parent_connection_id, req.agent_type)
+                .await
+        } else {
+            None
+        };
         let (preferred_mode_id, preferred_config_values) = launch_preferences(
             req.assistant.as_ref(),
+            req.overrides.as_ref(),
+            turn_fallback.as_ref(),
             cfg.agent_defaults.get(&req.agent_type),
         );
         // Checkpoint #1 (opportunistic): if a parent cancel already landed
@@ -3611,6 +3693,7 @@ impl DelegationBroker {
     /// `consumed`) since the connection is going away. Runs fully inline — the
     /// connection is already exiting, so there is no next prompt to unblock.
     pub async fn cancel_by_parent(&self, parent_connection_id: &str) {
+        self.clear_turn_route_overrides(parent_connection_id).await;
         let drained = self
             .drain_for_parent_cancel(parent_connection_id, false)
             .await;
@@ -4639,8 +4722,12 @@ impl DelegationBroker {
         // from its row's snapshot, never from the assistant's current row nor
         // the per-agent defaults; no depth re-check — the child row already
         // exists at its chain position, resume adds no node.
-        let (preferred_mode_id, preferred_config_values) =
-            launch_preferences(assistant, cfg.agent_defaults.get(&ctx.agent_type));
+        let (preferred_mode_id, preferred_config_values) = launch_preferences(
+            assistant,
+            None,
+            None,
+            cfg.agent_defaults.get(&ctx.agent_type),
+        );
         // Checkpoint #1: a parent cancel during the gates — nothing spawned yet.
         if self.take_inflight_cancel(inflight_id).await {
             return report_from_outcome(
@@ -5350,6 +5437,7 @@ mod tests {
             requested_working_dir: None,
             external_handle: None,
             assistant: None,
+            overrides: None,
             asked: None,
         }
     }
@@ -11272,5 +11360,132 @@ mod tests {
         let ack = broker.resume_delegation(resume_request("task-1")).await;
         assert_eq!(ack.assistant_id, None);
         assert!(mock.resume_send_args.lock().await[0].brief.is_none());
+    }
+
+    #[tokio::test]
+    async fn call_overrides_layer_over_agent_defaults_and_lose_to_assistant() {
+        let mock = Arc::new(MockSpawner::new());
+        mock.queue_spawn(Ok("child-ov".into())).await;
+        mock.queue_send(Ok(51)).await;
+        let broker =
+            DelegationBroker::new(mock.clone() as Arc<dyn ConnectionSpawner>, shallow_lookup());
+        broker
+            .set_config(DelegationConfig {
+                enabled: true,
+                agent_defaults: codex_defaults(),
+                ..DelegationConfig::default()
+            })
+            .await;
+
+        let mut req = request(1, "pt-ov");
+        req.agent_type = AgentType::Codex;
+        req.overrides = Some(AgentDelegationDefaults {
+            mode_id: Some("full-access".into()),
+            config_values: BTreeMap::from([
+                ("model".into(), "o3".into()),
+                ("reasoning_effort".into(), "high".into()),
+            ]),
+        });
+        broker.start_delegation(req).await;
+
+        let spawn = mock.spawn_args.lock().await[0].clone();
+        assert_eq!(spawn.preferred_mode_id.as_deref(), Some("full-access"));
+        assert_eq!(
+            spawn.preferred_config_values,
+            BTreeMap::from([
+                ("model".into(), "o3".into()),
+                ("reasoning_effort".into(), "high".into()),
+                ("sandbox".into(), "read-only".into()),
+            ])
+        );
+
+        // Assistant still wins over call_overrides.
+        mock.queue_spawn(Ok("child-ov-asst".into())).await;
+        mock.queue_send(Ok(52)).await;
+        let mut areq = assistant_request(1, "pt-ov-asst");
+        areq.overrides = Some(AgentDelegationDefaults {
+            mode_id: Some("full-access".into()),
+            config_values: BTreeMap::from([("model".into(), "o3".into())]),
+        });
+        broker.start_delegation(areq).await;
+        let spawn2 = mock.spawn_args.lock().await[1].clone();
+        assert_eq!(spawn2.preferred_mode_id.as_deref(), Some("read-only"));
+        assert_eq!(
+            spawn2.preferred_config_values,
+            BTreeMap::from([("model".into(), "gpt-5.5".into())])
+        );
+    }
+
+    #[tokio::test]
+    async fn unambiguous_turn_route_override_applies_as_fallback_when_llm_omits_overrides() {
+        let mock = Arc::new(MockSpawner::new());
+        mock.queue_spawn(Ok("child-fb1".into())).await;
+        mock.queue_send(Ok(61)).await;
+        mock.queue_spawn(Ok("child-fb2".into())).await;
+        mock.queue_send(Ok(62)).await;
+        let broker =
+            DelegationBroker::new(mock.clone() as Arc<dyn ConnectionSpawner>, shallow_lookup());
+        broker
+            .set_config(DelegationConfig {
+                enabled: true,
+                agent_defaults: codex_defaults(),
+                ..DelegationConfig::default()
+            })
+            .await;
+
+        // Single distinct configured route for Codex in this turn -> applies automatically.
+        broker
+            .set_turn_route_overrides(
+                "parent-conn",
+                vec![(
+                    AgentType::Codex,
+                    AgentDelegationDefaults {
+                        mode_id: Some("plan".into()),
+                        config_values: BTreeMap::from([("model".into(), "o3".into())]),
+                    },
+                )],
+            )
+            .await;
+        let mut req1 = request(1, "pt-fb1");
+        req1.agent_type = AgentType::Codex;
+        broker.start_delegation(req1).await;
+        let spawn1 = mock.spawn_args.lock().await[0].clone();
+        assert_eq!(spawn1.preferred_mode_id.as_deref(), Some("plan"));
+        assert_eq!(
+            spawn1.preferred_config_values.get("model").map(String::as_str),
+            Some("o3")
+        );
+
+        // Two conflicting routes for Codex in the same turn -> does not guess, falls back to agent_defaults.
+        broker
+            .set_turn_route_overrides(
+                "parent-conn",
+                vec![
+                    (
+                        AgentType::Codex,
+                        AgentDelegationDefaults {
+                            mode_id: Some("plan".into()),
+                            config_values: BTreeMap::from([("model".into(), "o3".into())]),
+                        },
+                    ),
+                    (
+                        AgentType::Codex,
+                        AgentDelegationDefaults {
+                            mode_id: Some("full-access".into()),
+                            config_values: BTreeMap::from([("model".into(), "gpt-5.4".into())]),
+                        },
+                    ),
+                ],
+            )
+            .await;
+        let mut req2 = request(1, "pt-fb2");
+        req2.agent_type = AgentType::Codex;
+        broker.start_delegation(req2).await;
+        let spawn2 = mock.spawn_args.lock().await[1].clone();
+        assert_eq!(spawn2.preferred_mode_id.as_deref(), Some("auto"));
+        assert_eq!(
+            spawn2.preferred_config_values.get("model").map(String::as_str),
+            Some("gpt-5.4")
+        );
     }
 }

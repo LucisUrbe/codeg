@@ -46,7 +46,9 @@ use crate::acp::agent_session::AgentSession;
 use tokio::sync::{mpsc, oneshot, RwLock};
 use tokio_util::sync::CancellationToken;
 
-use crate::acp::agent_mentions::{append_agent_routes, append_assistant_routes};
+use crate::acp::agent_mentions::{
+    append_agent_routes, append_assistant_routes, extract_agent_routes,
+};
 use crate::acp::background_watch;
 use crate::acp::cursor_ext::{
     CursorAskQuestionRequest, CursorCreatePlanRequest, CursorGenerateImageRequest,
@@ -19470,6 +19472,30 @@ async fn run_conversation_loop(
                 // and cross-client broadcast. Only the final agent-bound prompt
                 // receives the machine routing block derived from agent badges.
                 let delegation_enabled = state.read().await.delegation_enabled;
+                if let Some(inj) = delegation_injection {
+                    if delegation_enabled {
+                        let turn_overrides = extract_agent_routes(&blocks)
+                            .into_iter()
+                            .filter(|route| route.has_overrides())
+                            .filter_map(|route| {
+                                AgentType::from_wire(&route.agent_type).map(|ty| {
+                                    (
+                                        ty,
+                                        codeg_protocol::acp::delegation::types::AgentDelegationDefaults {
+                                            mode_id: route.mode_id,
+                                            config_values: route.config_values,
+                                        },
+                                    )
+                                })
+                            })
+                            .collect();
+                        inj.broker
+                            .set_turn_route_overrides(conn_id, turn_overrides)
+                            .await;
+                    } else {
+                        inj.broker.clear_turn_route_overrides(conn_id).await;
+                    }
+                }
                 // The waiting instructions ride ahead of this prompt's own
                 // extension frames (deltas D12).
                 let extension_frames = crate::acp::ext_launch::with_pending_instructions(

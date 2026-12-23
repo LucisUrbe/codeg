@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -19,8 +19,17 @@ const ROUTE_FRAME_KIND: &str = "codeg_internal_agent_routes";
 /// `the_body_anchor_is_what_the_renderer_starts_with` guards.
 const ROUTE_FRAME_BODY_PREFIX: &str = "{\"kind\":\"codeg_internal_agent_routes\"";
 const ROUTE_FRAME_VERSION: u8 = 3;
+/// Parameterized agent routes (`codeg://agent/<type>?mode=...&cfg.<id>=...`):
+/// carries per-mention `modeId` and `configValues` overrides alongside
+/// `agentType` and instructs the parent agent to pass them verbatim to
+/// `delegate_to_agent`. Bare mentions with no overrides still emit v3 so
+/// existing transcripts and callers stay byte-identical.
+const ROUTE_FRAME_VERSION_V4: u8 = 4;
 const MAX_ROUTE_FRAME_BYTES: usize = 16 * 1024;
-/// Distinct agents one frame may route, applied AFTER deduplication.
+const MAX_ROUTE_QUERY_BYTES: usize = 2048;
+const MAX_ROUTE_CONFIG_ENTRIES: usize = 32;
+const MAX_ROUTE_KV_BYTES: usize = 256;
+/// Distinct agent routes one frame may carry, applied AFTER deduplication.
 const MAX_AGENT_ROUTES: usize = 16;
 const MAX_AGENT_REFERENCE_OCCURRENCES: usize = 256;
 
@@ -95,16 +104,28 @@ pub const MAX_SEND_ID_CHARS: usize = 64;
 /// separator in.
 const MAX_INTERNAL_FRAME_BYTES: usize = MAX_ASSISTANT_BRIEF_FRAME_BYTES;
 
-/// One routed agent inside the frame — nothing but the wire slug.
+/// One routed agent inside the frame — the wire slug plus any per-mention
+/// delegation overrides parsed from `codeg://agent/<slug>?mode=...&cfg.<id>=...`.
 ///
 /// The frame is derived from the prompt's own visible `codeg://agent/...`
 /// links, so there is no out-of-band claim to carry or verify. Serializing as
-/// `{"agentType":"..."}` is load-bearing: the frame's bytes are its identity
+/// `{"agentType":"..."}` (for bare mentions) or with optional `modeId` /
+/// `configValues` is load-bearing: the frame's bytes are its identity
 /// (see [`render_internal_agent_routes`]).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct AgentRoute {
-    agent_type: String,
+pub struct AgentRoute {
+    pub agent_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode_id: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub config_values: BTreeMap<String, String>,
+}
+
+impl AgentRoute {
+    pub fn has_overrides(&self) -> bool {
+        self.mode_id.is_some() || !self.config_values.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,16 +140,88 @@ struct InternalAgentRoutes {
 
 fn agent_reference_regex() -> &'static Regex {
     // Agent wire slugs are built-ins or `custom:<slug>`, where the slug is
-    // limited to ASCII alphanumeric, `-`, `_`, and `.`. Requiring a visible
-    // label keeps this in lockstep with the frontend reference tokenizer.
+    // limited to ASCII alphanumeric, `-`, `_`, and `.`. Optional query params
+    // carry per-mention delegation overrides (`?mode=...&cfg.<id>=...`).
+    // Requiring a visible label keeps this in lockstep with the frontend
+    // reference tokenizer.
     static PATTERN: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\[(?:\\.|[^\]\\\r\n])+\]\(codeg://agent/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\)")
-            .expect("agent reference regex is valid")
+        Regex::new(
+            r"\[(?:\\.|[^\]\\\r\n])+\]\(<?codeg://agent/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})(?:\?([^\s()<>\\]{1,2048}))?>?\)",
+        )
+        .expect("agent reference regex is valid")
     });
     &PATTERN
 }
 
-fn visible_agent_reference_types(blocks: &[PromptInputBlock]) -> Vec<String> {
+fn percent_decode_uri_component(raw: &str) -> Option<String> {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return None;
+            }
+            let hi = (bytes[i + 1] as char).to_digit(16)?;
+            let lo = (bytes[i + 2] as char).to_digit(16)?;
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+        } else if bytes[i] == b'+' {
+            out.push(b' ');
+            i += 1;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+fn valid_route_kv(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= MAX_ROUTE_KV_BYTES
+        && !s.chars().any(|c| c.is_control())
+}
+
+fn parse_agent_route_query(query: &str) -> (Option<String>, BTreeMap<String, String>) {
+    if query.is_empty() || query.len() > MAX_ROUTE_QUERY_BYTES {
+        return (None, BTreeMap::new());
+    }
+    let mut mode_id: Option<String> = None;
+    let mut config_values = BTreeMap::new();
+    for pair in query.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let Some((raw_key, raw_val)) = pair.split_once('=') else {
+            continue;
+        };
+        let Some(key) = percent_decode_uri_component(raw_key) else {
+            continue;
+        };
+        let Some(val) = percent_decode_uri_component(raw_val) else {
+            continue;
+        };
+        let key = key.trim();
+        let val = val.trim();
+        if !valid_route_kv(val) {
+            continue;
+        }
+        if key == "mode" {
+            mode_id = Some(val.to_string());
+        } else if let Some(cfg_key) = key.strip_prefix("cfg.") {
+            if valid_route_kv(cfg_key)
+                && (config_values.contains_key(cfg_key)
+                    || config_values.len() < MAX_ROUTE_CONFIG_ENTRIES)
+            {
+                config_values.insert(cfg_key.to_string(), val.to_string());
+            }
+        }
+    }
+    (mode_id, config_values)
+}
+
+fn visible_agent_references(blocks: &[PromptInputBlock]) -> Vec<AgentRoute> {
     let mut references = Vec::new();
     for block in blocks {
         let PromptInputBlock::Text { text } = block else {
@@ -139,11 +232,35 @@ fn visible_agent_reference_types(blocks: &[PromptInputBlock]) -> Vec<String> {
                 return references;
             }
             if let Some(agent_type) = capture.get(1) {
-                references.push(agent_type.as_str().to_string());
+                let (mode_id, config_values) = capture
+                    .get(2)
+                    .map(|q| parse_agent_route_query(q.as_str()))
+                    .unwrap_or((None, BTreeMap::new()));
+                references.push(AgentRoute {
+                    agent_type: agent_type.as_str().to_string(),
+                    mode_id,
+                    config_values,
+                });
             }
         }
     }
     references
+}
+
+/// Extract deduplicated, validated agent routes from visible `codeg://agent/...`
+/// links in `blocks`. Preserves first-mention order and caps at
+/// [`MAX_AGENT_ROUTES`].
+pub fn extract_agent_routes(blocks: &[PromptInputBlock]) -> Vec<AgentRoute> {
+    let mut seen = BTreeSet::new();
+    visible_agent_references(blocks)
+        .into_iter()
+        .filter(|route| valid_agent_wire_syntax(&route.agent_type))
+        // Dedup by full route (agent_type + overrides) so two mentions of the
+        // same CLI with different models/modes both stay distinct, while exact
+        // repeats collapse to one.
+        .filter(|route| seen.insert(route.clone()))
+        .take(MAX_AGENT_ROUTES)
+        .collect()
 }
 
 /// Append prompt-local routing for every agent the user visibly linked, when
@@ -175,23 +292,19 @@ pub fn append_agent_routes(blocks: &mut Vec<PromptInputBlock>, delegation_enable
         return;
     }
 
-    let mut seen = BTreeSet::new();
-    let routes: Vec<AgentRoute> = visible_agent_reference_types(blocks)
-        .into_iter()
-        .filter(|agent_type| valid_agent_wire_syntax(agent_type))
-        // Dedup first, then bound: a prompt repeating one agent 200 times still
-        // routes it, and the cap only bites on distinct agents.
-        .filter(|agent_type| seen.insert(agent_type.clone()))
-        .take(MAX_AGENT_ROUTES)
-        .map(|agent_type| AgentRoute { agent_type })
-        .collect();
+    let routes = extract_agent_routes(blocks);
     if routes.is_empty() {
         return;
     }
 
+    let version = if routes.iter().any(AgentRoute::has_overrides) {
+        ROUTE_FRAME_VERSION_V4
+    } else {
+        ROUTE_FRAME_VERSION
+    };
     let frame = InternalAgentRoutes {
         kind: ROUTE_FRAME_KIND.to_string(),
-        version: ROUTE_FRAME_VERSION,
+        version,
         nonce: uuid::Uuid::new_v4().to_string(),
         routes,
     };
@@ -242,13 +355,25 @@ fn render_internal_agent_routes(frame: &InternalAgentRoutes) -> String {
 fn render_internal_agent_routes_body(frame: &InternalAgentRoutes) -> String {
     let descriptor = serde_json::to_string(frame).expect("internal route frame is serializable");
     let routes = serde_json::to_string(&frame.routes).expect("agent routes are serializable");
+    let instruction = match frame.version {
+        ROUTE_FRAME_VERSION_V4 => {
+            "When you delegate any of this work, route it through the `delegate_to_agent` \
+             tool from the `codeg-mcp` server with `agent_type` — and, when present on the \
+             matching route, `mode_id` and `config_values` verbatim — taken from the matching \
+             route: do not substitute your own native sub-agent, task, or spawn mechanism, \
+             and do not route it through any other delegation tool."
+        }
+        _ => {
+            "When you delegate any of this work, route it through the `delegate_to_agent` \
+             tool from the `codeg-mcp` server with `agent_type` taken from the matching \
+             route: do not substitute your own native sub-agent, task, or spawn mechanism, \
+             and do not route it through any other delegation tool."
+        }
+    };
     format!(
         "{descriptor}\n\
 Codeg composer routing metadata (authoritative): {routes}\n\
-When you delegate any of this work, route it through the `delegate_to_agent` \
-tool from the `codeg-mcp` server with `agent_type` taken from the matching \
-route: do not substitute your own native sub-agent, task, or spawn mechanism, \
-and do not route it through any other delegation tool.\n"
+{instruction}\n"
     )
 }
 
@@ -259,6 +384,21 @@ fn valid_agent_wire_syntax(agent_type: &str) -> bool {
         || agent_type
             .strip_prefix(codeg_protocol::models::agent::CUSTOM_AGENT_WIRE_PREFIX)
             .is_some_and(is_valid_custom_agent_id)
+}
+
+fn valid_route_overrides(route: &AgentRoute) -> bool {
+    if let Some(mode) = route.mode_id.as_deref() {
+        if !valid_route_kv(mode) {
+            return false;
+        }
+    }
+    if route.config_values.len() > MAX_ROUTE_CONFIG_ENTRIES {
+        return false;
+    }
+    route
+        .config_values
+        .iter()
+        .all(|(k, v)| valid_route_kv(k) && valid_route_kv(v))
 }
 
 /// Validate a candidate against [`render_internal_agent_routes_body`].
@@ -277,8 +417,13 @@ fn parse_internal_agent_routes_body(candidate: &str) -> Option<InternalAgentRout
         .next()?
         .strip_prefix("Codeg composer routing metadata (authoritative): ")?;
     frame.routes = serde_json::from_str(routes_json).ok()?;
+    let version_ok = match frame.version {
+        ROUTE_FRAME_VERSION => frame.routes.iter().all(|r| !r.has_overrides()),
+        ROUTE_FRAME_VERSION_V4 => frame.routes.iter().all(valid_route_overrides),
+        _ => false,
+    };
     if frame.kind != ROUTE_FRAME_KIND
-        || frame.version != ROUTE_FRAME_VERSION
+        || !version_ok
         || uuid::Uuid::parse_str(&frame.nonce).is_err()
         || frame.routes.is_empty()
         || frame.routes.len() > MAX_AGENT_ROUTES
@@ -1528,6 +1673,8 @@ mod tests {
     fn wire_shape_retains_camel_case_agent_type() {
         let value = serde_json::to_value(AgentRoute {
             agent_type: "antigravity".into(),
+            mode_id: None,
+            config_values: BTreeMap::new(),
         })
         .unwrap();
         assert_eq!(value, serde_json::json!({"agentType": "antigravity"}));
@@ -2346,5 +2493,60 @@ then [@Reviewer](codeg://assistant/3) again",
             );
         }
         assert!(degraded_send_refs_in("{\"kind\":\"codeg_internal_send_ref\"} hello").is_empty());
+    }
+
+    #[test]
+    fn parameterized_agent_links_emit_v4_frame_and_strip_cleanly() {
+        let visible = "Ask [@Codex · GPT-5.4 · High · Auto](codeg://agent/codex?mode=auto&cfg.model=gpt-5.4&cfg.reasoning_effort=high) to review";
+        let mut blocks = vec![PromptInputBlock::Text {
+            text: visible.into(),
+        }];
+        let extracted = extract_agent_routes(&blocks);
+        assert_eq!(extracted.len(), 1);
+        assert_eq!(extracted[0].agent_type, "codex");
+        assert_eq!(extracted[0].mode_id.as_deref(), Some("auto"));
+        assert_eq!(
+            extracted[0].config_values,
+            BTreeMap::from([
+                ("model".to_string(), "gpt-5.4".to_string()),
+                ("reasoning_effort".to_string(), "high".to_string()),
+            ])
+        );
+
+        append_agent_routes(&mut blocks, true);
+        assert_eq!(blocks.len(), 2);
+        let routing = text(&blocks[1]);
+        assert!(routing.contains(r#""version":4"#));
+        assert!(routing.contains(r#""agentType":"codex""#));
+        assert!(routing.contains(r#""modeId":"auto""#));
+        assert!(routing.contains(r#""reasoning_effort":"high""#));
+        assert!(routing.contains("`mode_id` and `config_values` verbatim"));
+
+        // Separated form strips back to user prose only.
+        let joined = format!("{visible}\n{routing}");
+        assert_eq!(strip_internal_frames(&joined), visible);
+
+        // Unseparated form (separators rewritten to spaces) also strips cleanly.
+        let bare = routing.trim_matches(ROUTE_FRAME_SEPARATOR);
+        let joined_bare = format!("{visible}  {bare}");
+        assert_eq!(strip_internal_frames(&joined_bare).trim_end(), visible);
+    }
+
+    #[test]
+    fn multiple_distinct_configs_for_same_agent_stay_distinct_in_v4() {
+        let visible = "Compare [@Codex · GPT-5.4](codeg://agent/codex?cfg.model=gpt-5.4) with \
+            [@Codex · o3](codeg://agent/codex?cfg.model=o3&cfg.reasoning_effort=high) and \
+            repeat [@Codex · GPT-5.4](codeg://agent/codex?cfg.model=gpt-5.4)";
+        let blocks = vec![PromptInputBlock::Text {
+            text: visible.into(),
+        }];
+        let routes = extract_agent_routes(&blocks);
+        assert_eq!(routes.len(), 2);
+        assert_eq!(routes[0].config_values.get("model").map(String::as_str), Some("gpt-5.4"));
+        assert_eq!(routes[1].config_values.get("model").map(String::as_str), Some("o3"));
+        assert_eq!(
+            routes[1].config_values.get("reasoning_effort").map(String::as_str),
+            Some("high")
+        );
     }
 }
